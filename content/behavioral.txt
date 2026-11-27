@@ -1,0 +1,359 @@
+@section behavioral | Behavioral | Model answers built from your resume, as bullet points and as a full spoken version. Timer and notes for practice.
+
+@topic Your story
+
+=== Tell me about yourself | E
+--- tip
+They want a 60–90 second narrative: who you are professionally, the thread connecting your roles, your strongest proof points, and why this role is the logical next step. Present → past → future works well. Don't recite the resume.
+--- bullets
+- **Now**: Head of Data at Uprising Labs, leading data, analytics, economy and monetization across 10+ game studios.
+  - Led data for Gamers Lab: standardized telemetry + APIs integrated with 5+ studios.
+  - Built the stack end to end: KPI frameworks, segmentation, cohort analysis, churn prediction, A/B testing, LTV.
+- **Foundation**: PhD in Economics from Stanford (causal inference, industrial organization); BA in Econ + Math from Northwestern.
+- **Path**: Data scientist at Retina AI (CLV, RFM, feature selection, cohort analysis) → economist / product lead for web3 gaming at Alloy & Reach → Senior Economy Designer at Pixelberry (Nexon) → economy lead at The Sandbox → Uprising Labs.
+- **Thread**: rigorous causal and statistical thinking applied to product decisions; comfortable from SQL and pipelines to experiments and exec conversations.
+- **Next**: looking for a role where I can go deep on [experimentation / ML / product analytics] at [company]'s scale.
+--- full
+Sure. I'm a data scientist with an economist's training, and for the last several years I've worked at the intersection of data, product and monetization, mostly in games.
+
+Right now I'm Head of Data at Uprising Labs, where I lead data, analytics and game-economy work across more than ten game studios. A big part of that is Gamers Lab, an analytics platform we integrated with five-plus studios. I designed the standardized telemetry, the pipelines and the APIs, and then built the analytics on top: KPI frameworks, player segmentation, cohort and retention analysis, churn prediction, A/B testing and LTV models.
+
+My background is a PhD in economics from Stanford, where my research was all about causal inference, things like hazard models with instrumental variables and quasi-experimental designs. After that I joined Retina AI as a data scientist building customer lifetime value and cohort products, and then moved into gaming, at Alloy & Reach, then Pixelberry, which is part of Nexon, and The Sandbox, where I owned economy design, pricing and experimentation.
+
+The common thread is that I like taking a messy business question, figuring out what's actually causal, and turning it into a decision people can act on. I'm looking for my next role to be [at a company like yours / on a team with larger scale experimentation], where I can [go deeper on X], and that's what drew me to this position.
+
+=== Why did you move from economics research to data science? | E
+--- tip
+They're checking motivation and whether you'll be happy in an applied, fast-paced role rather than academia. Frame it as a pull toward impact, not a push away from research.
+--- bullets
+- Loved the research toolkit (causal inference, econometrics), less so the multi-year feedback loop of academia.
+- My dissertation was already applied: mobile app startups, VC decisions, app monetization strategies.
+- Industry offers fast iteration: hypothesis → data → decision in weeks, and you see the impact.
+- I kept the rigor: experimentation, IV/DiD thinking, and careful measurement are my differentiators in product teams.
+--- full
+Honestly, the research was already pretty close to industry. My dissertation looked at venture capital investment in mobile app startups, and an earlier paper studied how mobile apps adopted new monetization strategies. So I was spending my days with data about products and business decisions.
+
+What I realized was that I loved the toolkit, causal inference, econometrics, careful measurement, but I wanted a much shorter loop between an analysis and an actual decision. In academia a paper can take years. In industry I can test a hypothesis, run an experiment, and see a product change ship within a few weeks.
+
+So I moved into data science, first at Retina AI and then into games, and I brought the rigor with me. In practice that's been my edge: when a team wants to know whether a feature or a price change actually caused a lift, I'm the person who can design the test or find a credible quasi-experiment, and then explain the result in plain language.
+
+=== Why this company / why this role? | E
+--- tip
+Specific beats generic. Connect (1) something concrete about their product/data, (2) your matching experience, (3) what you want to learn. Fill in the brackets with research on the company.
+--- bullets
+- **Their product**: [specific feature, market, data scale, recent launch] excites me because [reason].
+- **My fit**: experience with [experimentation / monetization / player analytics / ML in production] maps to [their team's problem].
+- **Growth**: want to work at [scale / with a strong DS org / on X problem]; this role offers [Y].
+- **Culture**: [value from their careers page] matches how I work (e.g. data-informed decisions, ownership).
+--- full
+A few things stood out. First, [company] is working on [specific problem or product], and I've spent the last few years on very similar questions, [e.g. how to measure the long-term impact of monetization changes without hurting retention]. I think I can contribute quickly there.
+
+Second, the scale. At Uprising Labs I've built data foundations across multiple studios, but [company] has [millions of users / a mature experimentation platform], and I'd love to apply what I know about experimentation and causal inference at that scale and learn from a strong data science team.
+
+And third, from talking to [people / reading about the team], the culture seems to really value [rigor and ownership / tight partnership with product]. That's how I like to work: close to product and engineering, with data actually shaping decisions. So it feels like a place where I'd both contribute and grow.
+
+=== Why are you looking to leave your current role? | M
+--- tip
+Stay positive and forward-looking. Never criticize your employer. Focus on what you're moving toward.
+--- bullets
+- Proud of what I built at Uprising Labs: data foundations and analytics across 10+ studios, Gamers Lab platform.
+- The role is broad (data, economy, accelerator operations); I want to go **deeper** on [data science / experimentation / ML].
+- Want a larger data team and more scale to learn from.
+- Not running away; running toward a specific kind of role.
+--- full
+I've really enjoyed Uprising Labs. I built a lot of the data function from scratch, the Gamers Lab telemetry platform, KPI frameworks, churn and LTV models, and I've worked with over ten studios, so I've learned a lot.
+
+The role has become very broad, though. I'm covering data, game economy design, monetization strategy, even helping run a web3 game accelerator. What I've realized is that the work I enjoy most and do best is the core data science: experimentation, causal analysis, and building models that change product decisions. So I'm looking for a role where I can go deeper on that, ideally on a team with more data science peers and more scale than a multi-studio startup can offer. This role looks like exactly that.
+
+=== What's your greatest strength? | E
+--- tip
+Pick one strength relevant to the role and prove it with a short example. Avoid listing five adjectives.
+--- bullets
+- **Strength**: turning ambiguous business questions into rigorous, decision-ready analysis, especially causal questions.
+- **Proof**: at Pixelberry, survey + A/B analysis of heterogeneous treatment effects changed which live-ops and monetization features we prioritized.
+- Bridges: I can go from SQL/pipelines to modeling to exec communication, so less is lost in handoffs.
+--- full
+I'd say my biggest strength is turning a fuzzy business question into something rigorous enough to make a decision on, especially when the question is causal.
+
+A good example is from Pixelberry. The team wanted to know which monetization and live-ops features to invest in, and the obvious analysis would have been to compare players who used a feature with those who didn't. But those players are very different to begin with. So I designed A/B tests and surveys and looked at heterogeneous treatment effects: who actually responds, not just the average. That showed us that some features worked well for engaged payers but did nothing, or even hurt, for newer players, which changed both what we built and who we targeted.
+
+The other side of that strength is range. I can write the SQL and the pipeline, build the model, and then explain it to an executive, so less gets lost between people.
+
+=== What's your biggest weakness? | M
+--- tip
+Real but not disqualifying, with concrete steps you're taking. Avoid humble-brags ("I work too hard").
+--- bullets
+- **Weakness**: I used to over-invest in analytical rigor before sharing results: perfecting the model when a directional answer was enough.
+- **Why it matters**: product decisions have timelines; a good answer on Tuesday beats a perfect one in three weeks.
+- **What I do now**: agree on the decision and deadline up front; share an early directional read with caveats; iterate.
+- **Evidence it's working**: [example: weekly readouts on an experiment / a quick-turn analysis that unblocked a launch].
+--- full
+Coming from academia, my natural tendency was to keep refining an analysis until it was airtight before showing anyone. In research that's a virtue. In a product team it can be a problem, because decisions have deadlines and a good answer on time is worth more than a perfect one too late.
+
+I noticed this early on in industry when a team made a call before my analysis was ready. Since then I've changed how I work. At the start of a project I ask what decision this informs and when it needs to be made. Then I share an early directional result with clear caveats, and keep improving it if the stakes justify it. For example, [at Uprising Labs, I shared a first-cut churn analysis within a few days so the studio could adjust an event, and followed up with the full model later].
+
+It's still something I watch, but now I think of rigor as something to match to the stakes of the decision, not something to maximize.
+
+@topic Impact & ownership
+
+=== Tell me about the project you're most proud of | M
+--- tip
+Use STAR with emphasis on your actions and measurable results. Choose something with technical depth and business impact.
+--- bullets
+- **Situation**: studios at Uprising Labs each had their own messy, incompatible tracking; no shared KPIs, slow insights.
+- **Task**: lead data for Gamers Lab: give 5+ studios standardized telemetry and actionable insights.
+- **Actions**:
+  - Designed a standardized event schema + SDK/APIs so every game sent consistent data.
+  - Built pipelines and a player-day data model; defined KPI framework (DAU, retention cohorts, ARPDAU, conversion, LTV).
+  - Layered on segmentation, churn prediction, A/B testing, LTV models.
+  - Worked with designers/producers so insights fed live-ops decisions.
+- **Result**: [time to first dashboard for a new studio went from X weeks to Y days]; studios used it for [specific decision, e.g. tuning progression or offers], leading to [retention/revenue change].
+--- full
+The project I'm proudest of is Gamers Lab at Uprising Labs.
+
+When I joined, each studio tracked data in its own way: different event names, different definitions of a session, some barely tracking at all. So nobody could answer basic questions consistently, let alone compare games.
+
+I led the data side of building Gamers Lab, which is a game analytics platform. First I designed a standardized telemetry schema and the APIs and tooling for studios to send it, so a level-complete or a purchase meant the same thing in every game. Then I built the pipelines and a player-day data model on top, and defined a KPI framework: DAU, cohort retention, ARPDAU, conversion, LTV. Once the foundation was solid, we added segmentation, churn prediction, A/B testing and LTV modeling.
+
+The result was that a new studio could get from integration to useful dashboards in [Y days instead of X weeks], and studios started using it for real decisions, for example [tuning early progression after we saw a drop-off at a specific level, which improved D7 retention by about X%]. What I'm proud of is that it wasn't just a technical platform; it changed how the studios made decisions.
+
+=== Tell me about a time you used data to change a decision | M
+--- tip
+Show influence: the original plan, the evidence, how you communicated it, what changed, and the outcome.
+--- bullets
+- **Situation**: [Pixelberry] team planned to [roll out a monetization feature / price change] broadly based on positive overall numbers.
+- **Analysis**: A/B test + segment analysis showed heterogeneous effects: lift concentrated in [engaged payers], neutral or negative for [new players / non-payers] (hurting early retention).
+- **Action**: presented the segment results with clear visuals and the revenue-vs-retention trade-off; proposed a targeted rollout.
+- **Result**: launched to the responsive segment only; [captured X% of the revenue lift while avoiding the Y% retention drop].
+--- full
+At Pixelberry, the team was about to roll out a new monetization feature to everyone. The overall test result looked positive on revenue, so it seemed like an easy call.
+
+When I dug into the experiment, the effect was very uneven. Almost all of the revenue lift came from already-engaged payers, while for newer players the feature was slightly hurting early retention. Averaged together, it looked fine, but long term we'd have been trading away new players for a short-term bump.
+
+I put together a short readout showing the effect by segment, along with a simple projection of what the retention hit would cost in lifetime value. Then I proposed a targeted rollout: show the feature to the segment that responded and keep it away from new players until they'd reached a certain point in the game.
+
+The team agreed. We kept [most] of the revenue lift and avoided the retention drop, and it became a pattern we used for later features: always check heterogeneity before a full rollout.
+
+=== Tell me about a time you took ownership beyond your role | M
+--- tip
+Initiative and judgment: you saw a gap, acted without being asked, and brought others along.
+--- bullets
+- **Situation**: at Alloy & Reach (early-stage), no data pipeline or dashboards; decisions on pricing/marketing/fundraising were gut-driven.
+- **Action**: beyond my economist/product role, built initial data pipelines and dashboards; prescriptive pricing analytics; financial models and forecasts for marketing and fundraising.
+- **Result**: leadership used the models in [fundraising materials / budget planning]; contributed to a successful MVP/beta launch.
+--- full
+At Alloy & Reach I was hired as an economist to design the monetization and incentive models for a web3 gaming platform. But it was an early-stage company, and there wasn't really any data infrastructure. Decisions on pricing, marketing and even fundraising were mostly based on intuition.
+
+Nobody asked me to, but I started building the basics: data pipelines from the product, dashboards for the core metrics, and then pricing analysis and financial models with forecasts. I made sure they were simple enough for the founders and the marketing team to actually use.
+
+Those models ended up being used in [our fundraising materials and budget planning], and having a shared set of numbers made product discussions a lot more productive. It also helped us get the MVP and beta out with clear success metrics. For me the lesson was that at a small company, the most valuable thing you can do is often whatever is missing, even if it's not in your job title.
+
+@topic Collaboration & conflict
+
+=== Tell me about a conflict with a stakeholder | M
+--- tip
+Show empathy, curiosity, and resolution through data and shared goals. The other person shouldn't sound like a villain.
+--- bullets
+- **Situation**: a game designer/producer wanted to launch a generous reward event; my economy analysis showed it would accelerate currency inflation.
+- **Approach**: understood their goal (re-engagement before a content gap), not just their proposal.
+- **Action**: modeled sinks/faucets under their plan; showed projected balance growth and devaluation of paid currency; co-designed an alternative (rewards tied to sinks, time-limited cosmetics).
+- **Result**: event hit [engagement goal] without the inflation spike; relationship improved; designer started involving me earlier.
+--- full
+At The Sandbox, a designer wanted to run a big reward event to re-engage players before a content gap. Their plan gave out a lot of soft currency, and my economy model showed it would push balances up fast, which would make items feel cheap and undercut purchases for months afterwards.
+
+My first instinct was to just say no, but I realized we actually wanted the same thing: an engaged, healthy player base. So I asked more about what they needed. The real goal was getting lapsed players back for a couple of weeks.
+
+I ran their proposal through the sink-and-faucet model and showed, visually, how balances would grow and what that meant for item value. Then we worked out an alternative together: rewards that were valuable but tied to sinks, like crafting materials and time-limited cosmetics, so the currency didn't just pile up.
+
+The event hit its re-engagement target [of X%], and balances stayed within our healthy range. Even better, after that the designer started bringing me in at the idea stage instead of at the end.
+
+=== Tell me about a time you disagreed with your manager or leadership | M
+--- tip
+Disagree respectfully with evidence, commit once a decision is made ("disagree and commit"), and show what you learned.
+--- bullets
+- **Situation**: leadership wanted to ship [a pricing change / feature] without a test to hit a date.
+- **My view**: risk of an irreversible revenue/retention hit; no way to measure impact afterwards.
+- **Action**: proposed a fast compromise: a 10% holdout or staged rollout by region with pre-defined success metrics; quantified the downside.
+- **Outcome**: [leadership accepted the holdout / or: they shipped anyway, I committed and set up monitoring + DiD analysis].
+- **Learning**: offer a low-cost path to measurement, not a blocker.
+--- full
+At one point leadership wanted to ship a pricing change across all players to hit a launch date, without any test. I disagreed, because pricing changes are hard to reverse, and if revenue dipped we'd have no way to tell whether it was the price or something else that happened at the same time.
+
+Rather than just pushing back, I tried to make the measured path cheap. I proposed launching to 90% of players and holding out 10%, or rolling out by region, with the success metrics and a decision date agreed in advance. I also showed a quick estimate of how much revenue was at risk if the change underperformed.
+
+They accepted the holdout. [The change turned out to be positive for conversion but slightly negative for high spenders, so we adjusted the higher price tiers.] What I took from it is that disagreement lands better when you bring an alternative that still respects the other person's constraint, which in this case was the date.
+
+=== Tell me about working with engineers and product managers | E
+--- tip
+Show you understand their constraints, speak their language, and create shared ownership.
+--- bullets
+- Work closely with execs, producers, designers, engineers and external partners (resume).
+- With engineers: define tracking specs and data contracts together; I also write backend code (REST APIs, gameplay services), so I understand their trade-offs.
+- With PMs: start from the decision and success metrics; pre-register experiment plans; concise readouts.
+- Example: Gamers Lab telemetry spec co-designed with studio engineers → adoption across 5+ studios.
+--- full
+A lot of my work sits right between product and engineering. With engineers, I try to make their lives easier: I write clear tracking specs, agree on data contracts, and since I've built backend REST APIs and gameplay services myself, I understand things like latency, client versus server events, and why a "simple" tracking change might need a release.
+
+With product managers, I start from the decision they need to make. Before an experiment, we agree on the hypothesis, the primary metric and guardrails, so the readout isn't a debate about what success means.
+
+Gamers Lab is a good example. I co-designed the telemetry spec with engineers at each studio, which is a big reason five-plus studios actually adopted it, and then worked with their producers so the dashboards matched the decisions they were making in live ops.
+
+=== Explain a complex technical result to a non-technical audience | M
+--- tip
+Show you can lead with the "so what", use analogies, and drop jargon while staying accurate.
+--- bullets
+- **Situation**: Retina AI clients wanted to know *why* cohorts differed in purchase behavior; I'd used Gelbach decomposition.
+- **Translation**: "Of the gap between the 2020 and 2019 cohorts, about [X%] is explained by who they are (age, channel, region), the rest by how they behave."
+- Visual: one stacked bar showing contribution by attribute; no equations.
+- **Result**: positive client feedback; productized as a standard report.
+--- full
+At Retina AI, I built a cohort analysis using something called Gelbach decomposition. Technically it decomposes how much each set of variables contributes to a change in a regression coefficient, which is not something you say to a marketing team.
+
+So I reframed it around the question they actually had: "Why does this year's cohort of customers spend differently from last year's?" And the answer became something like: "About [X%] of the gap comes from who the customers are, for example more customers from a lower-spending channel, and the rest comes from how similar customers behave differently."
+
+I showed it as one stacked bar chart with each attribute's contribution, and kept the method in an appendix. Clients really liked it because it pointed straight to actions, like rebalancing acquisition channels, and we turned it into a standard product feature. My rule is: lead with the decision, use one clear visual, and keep the math available for anyone who wants it.
+
+@topic Problem solving
+
+=== Tell me about a time you dealt with messy or incomplete data | M
+--- tip
+Show a systematic approach: profiling, root cause, fixing upstream, documenting assumptions, and sensitivity of conclusions.
+--- bullets
+- **Situation**: at Pixelberry, user-behavior data had inconsistent events and missing values; segmentation and churn models were unreliable.
+- **Actions**: profiled data quality (nulls, duplicates, event drift by app version); worked with engineers to fix tracking at the source; rebuilt feature engineering with clear definitions; dimensionality reduction + clustering on clean features.
+- **Result**: more stable segments used for personalization, marketing/UA and re-engagement; [improved retention/conversion by X%].
+--- full
+At Pixelberry, I inherited user data that was pretty messy: duplicated events, fields that meant different things in different app versions, and a lot of missing values. The existing segmentation kept shifting from month to month, which was a sign the inputs were the problem.
+
+I started by profiling everything: null rates, duplicates, and how each event's volume changed across app versions. That surfaced a couple of tracking bugs, which I took to engineering to fix at the source rather than patching downstream forever. In the meantime, I rebuilt the feature engineering with explicit definitions and documented assumptions, and handled the gaps with clear rules instead of silent defaults.
+
+With cleaner features, I used dimensionality reduction and clustering to build the segments again. This time they were stable, and the marketing and live-ops teams used them for personalization, re-engagement and user acquisition targeting, which contributed to [better conversion and retention, around X%]. The lesson: fix data quality at the source when possible, and be explicit about anything you can't fix.
+
+=== Tell me about a time you faced an ambiguous problem | M
+--- tip
+Show how you structure ambiguity: clarify the goal, break it down, make assumptions explicit, deliver iteratively.
+--- bullets
+- **Ask**: an executive asked "Is this game worth publishing?" for a [studio pitch] at Uprising Labs.
+- **Structure**: broke into market (genre benchmarks), product (soft-launch KPIs: D1/D7, ARPDAU, conversion), unit economics (LTV vs CPI, payback), and risks.
+- **Action**: defined thresholds with the publishing team; built a financial model with scenarios; flagged data gaps.
+- **Result**: clear go/no-go framework reused for [N] publishing evaluations.
+--- full
+At Uprising Labs, I was asked a very open question by leadership: "Should we publish this game?" There was no definition of what "worth it" meant.
+
+I started by clarifying the decision: what investment we'd be making and what return we needed. Then I broke the question into pieces. Market: how similar games in the genre perform. Product: soft-launch KPIs like D1 and D7 retention, ARPDAU and payer conversion, benchmarked against the genre. Unit economics: predicted LTV versus expected cost per install, and the payback period. And finally risks and data gaps.
+
+I agreed thresholds with the publishing team up front, built a financial model with conservative, base and upside scenarios, and was explicit about where the data was thin. The recommendation was [go with a smaller test budget / no-go], and more importantly the framework became our standard for later publishing evaluations, so the next ones took days instead of weeks.
+
+=== Tell me about a mistake or failure | M
+--- tip
+Own it fully, explain the impact honestly, focus on what you changed afterwards. Pick a real mistake, not a disguised strength.
+--- bullets
+- **Mistake**: early churn model looked great offline (high AUC) but used a feature that leaked future information (activity measured after the prediction date).
+- **Impact**: in production, performance dropped; targeting was less effective than promised.
+- **Fix**: rebuilt with strict point-in-time feature generation and time-based validation; re-ran with honest metrics; communicated openly to stakeholders.
+- **Change**: now I build a "feature timestamp" check and time-split validation into every model; review with a peer before reporting results.
+--- full
+One mistake I learned a lot from was an early churn model. Offline it looked fantastic, with a really high AUC, and I was excited to share it. But once it was used to target players, the results were much weaker than I'd promised.
+
+When I dug in, I found the problem was mine: one of the features was computed over a window that extended past the prediction date. So the model was partly seeing the future, which is classic data leakage, and why it looked so good offline.
+
+I told the stakeholders directly what had happened, rebuilt the feature pipeline so every feature was computed strictly as of the prediction date, and switched to time-based validation. The honest model was less impressive on paper, but it held up in production.
+
+Since then I've made point-in-time correctness and time-split validation a default part of every model I build, and I try to get a second pair of eyes on anything before I report results. Being upfront about it also built more trust with the team, not less.
+
+=== Tell me about a time you had to prioritize under a tight deadline | M
+--- tip
+Show how you decide what matters, communicate trade-offs, and protect quality on the critical path.
+--- bullets
+- **Situation**: at Uprising Labs, supporting several studios at once while a [game launch / live event] needed analytics within [two weeks].
+- **Action**: listed requests, ranked by decision impact × urgency; agreed with stakeholders on the must-haves (launch KPIs, monitoring); reused templates from Gamers Lab; deferred nice-to-haves explicitly.
+- **Result**: launch dashboard + alerting ready on time; [caught an issue X on day 2]; deferred items delivered afterwards.
+--- full
+Supporting more than ten studios means there are always more requests than time. One example was when a studio had a launch coming in about two weeks, and at the same time two other studios needed analysis for live events.
+
+I wrote down every request and ranked them by how much they'd affect an actual decision and how urgent that decision was. Then I went back to the stakeholders and agreed on the must-haves: for the launch, that was core KPI dashboards and alerting on retention and crashes; for the events, one key readout each. Everything else I explicitly scheduled for later, so nobody was surprised.
+
+To move fast, I reused the standardized Gamers Lab data model and templates instead of building from scratch. The launch dashboard was live on day one, and [on day two the alerting caught a drop in tutorial completion on one device type, which the studio fixed quickly]. The deferred work was delivered the following weeks. The key for me is making trade-offs visible rather than quietly working late on everything.
+
+=== Tell me about a time you learned a new skill or technology quickly | E
+--- tip
+Show learning strategy and application, ideally with an outcome.
+--- bullets
+- **Situation**: moving into web3 gaming at Alloy & Reach required understanding tokens, NFTs, smart contracts (Solidity) and tokenomics fast.
+- **Approach**: read core docs + whitepapers, built small prototypes, talked to engineers, applied economics (mechanism design, incentives) I already knew.
+- **Result**: led design of token/NFT mechanics and monetization for the platform; successful MVP/beta launch; later applied it at The Sandbox and Somnia accelerator.
+- Also: learned backend dev (Go, REST APIs, Redis) to build gameplay services.
+--- full
+When I joined Alloy & Reach, I had to get up to speed on web3 very quickly: tokens, NFTs, smart contracts and tokenomics, none of which I'd worked with before.
+
+My approach was to combine reading with building. I went through the core documentation and a lot of whitepapers, but I also wrote small Solidity prototypes so I understood the constraints engineers would face, and I spent time with our engineers asking basic questions early. The economics part, incentives, mechanism design, pricing, I already knew from my PhD, so I focused on mapping those concepts onto the new technology.
+
+Within a couple of months I was leading the design of the token and NFT mechanics and the monetization model, and we launched the MVP and beta successfully. That knowledge carried into The Sandbox and later the Somnia accelerator at Uprising Labs. I took a similar approach when I learned backend development, building REST APIs and gameplay services in Go with Redis.
+
+@topic Leadership & growth
+
+=== Tell me about a time you led or mentored others | M
+--- tip
+Leadership without needing a title: setting direction, enabling others, giving feedback.
+--- bullets
+- As Head of Data: set analytics direction and standards across studios; studio analysts/engineers adopted shared definitions and tooling.
+- Mentoring: helped [studio analysts / junior team members] move from ad-hoc queries to reusable models; code reviews; experiment design reviews.
+- Ran a web3 game accelerator for Somnia: advised teams on monetization and economy design.
+- **Result**: [teams self-served X% of requests / launched experiments independently].
+--- full
+As Head of Data at Uprising Labs, a lot of my leadership is about setting standards that other people can run with. I defined the KPI definitions, the data model and the experimentation process, and then worked with analysts and engineers at each studio so they could use them on their own.
+
+One example was [a studio analyst] who was mostly writing one-off queries. I paired with them on building reusable models on the standardized data, reviewed their SQL, and walked through how to design an A/B test properly, including sample size and guardrails. A few months later they were running experiments on their own and [handling most of their studio's routine requests].
+
+I also helped operate a web3 game accelerator for the Somnia blockchain, where I advised early teams on monetization and economy design. What I've found works is giving people a clear framework, reviewing their work closely at first, and then stepping back.
+
+=== Where do you see yourself in five years? | E
+--- tip
+Ambitious but aligned with the role; show you plan to grow here.
+--- bullets
+- Deepen expertise in [experimentation and causal inference / ML for personalization] at scale.
+- Own a major product area's data science end to end; measurable business impact.
+- Grow into leading a team of data scientists: mentoring, setting standards, influencing strategy.
+- This role is the right next step toward that.
+--- full
+In five years I'd like to be someone the company relies on for its most important measurement and modeling questions, the person who owns data science for a major product area end to end and can point to clear business impact.
+
+I also enjoy helping others grow, which I've done informally as Head of Data, so I'd like to be leading or mentoring a team of data scientists, setting standards for experimentation and modeling.
+
+This role fits that path well, because it would let me go deeper on [experimentation / ML / product analytics] at a much larger scale than I've had so far.
+
+=== How do you handle feedback? | E
+--- tip
+Show openness and a concrete example of changing based on feedback.
+--- bullets
+- Ask for feedback early, especially on analysis framing.
+- Example: a producer said my readouts were too long and technical.
+- Changed format: one-page summary with the decision, key number + CI, recommendation; details in appendix.
+- Result: faster decisions; format adopted for experiment readouts.
+--- full
+I actively look for it, especially early in a project, because the framing is where feedback is most useful.
+
+A specific example: a producer told me that my experiment readouts were thorough but too long and too technical, and that they had trouble finding the actual answer. That was fair. I changed my format to a one-page summary: the decision we're making, the key result with its confidence interval in plain words, my recommendation, and the risks. All the methodology moved to an appendix.
+
+Decisions got faster, and that format ended up becoming the standard readout template for experiments across the studios I support.
+
+@topic Closing
+
+=== Questions to ask the interviewer | E
+--- tip
+Always ask 2–3 thoughtful questions. They show interest and help you evaluate the role. (From your reference deck: "What are the future plans for the company and how could I help you achieve your objectives?")
+--- bullets
+- What are the company's plans for the next year or two, and how could I help you achieve your objectives?
+- What would success look like in this role in the first 6 months?
+- What's the biggest data challenge the team is facing right now?
+- How do data scientists partner with product and engineering here? Who owns experiment decisions?
+- How mature is the experimentation platform and data infrastructure?
+- How does the team share work and grow its data scientists (reviews, mentoring, career paths)?
+--- full
+Thank you, I do have a few questions.
+
+First, what are the company's plans for the next year or two, and where do you see this team helping most to achieve those objectives? I'd love to understand how I could contribute to that.
+
+Second, if I joined, what would success look like after the first six months?
+
+And finally, what's the biggest data challenge the team is facing right now? I'm curious whether it's more about infrastructure and data quality, experimentation, or modeling.

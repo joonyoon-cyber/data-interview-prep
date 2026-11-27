@@ -1,0 +1,535 @@
+@section ds | Data Science | Statistics, A/B testing, causal inference, machine learning and product metrics.
+
+@topic Probability & statistics
+
+=== Explain a p-value | E
+--- q
+Explain a p-value to a product manager, and state what it is NOT.
+--- answer
+**Definition**: assuming there is truly no effect (the null hypothesis), the p-value is the probability of seeing a result at least as extreme as the one we observed.
+
+**PM version**: "If the new store layout actually did nothing, we'd see a lift this big only about 2% of the time by random chance. That's rare enough that we believe the effect is real."
+
+It is **not**: the probability the null is true, the probability the result is a fluke, or the size/importance of the effect. A tiny, useless effect can have p < 0.001 with enough users. Always report the **effect size with a confidence interval**.
+
+=== Type I vs Type II error, power | E
+--- q
+Define Type I error, Type II error, significance level and power. What increases power?
+--- answer
+| | H0 true (no effect) | H1 true (effect) |
+|---|---|---|
+| Reject H0 | **Type I error** (false positive), rate α | correct (power = 1 − β) |
+| Don't reject | correct | **Type II error** (false negative), rate β |
+
+- α (significance level) is usually 0.05; power target usually 0.8.
+- Power increases with: larger sample size, larger true effect (MDE), lower variance (CUPED, better metrics, stratification), higher α, one-sided tests (only if justified).
+
+=== Central limit theorem | E
+--- q
+State the CLT and why it matters for A/B testing.
+--- answer
+The sampling distribution of the **mean** of n i.i.d. observations with finite variance approaches a normal distribution as n grows, with mean μ and standard error σ/√n, **regardless of the original distribution**.
+
+Why it matters: revenue per user is wildly skewed (most pay 0, whales pay a lot), but with enough users the difference in means is approximately normal, so z/t-tests and normal confidence intervals work. With heavy tails, you need larger n, or use winsorizing, log transforms, or bootstrap.
+
+=== Confidence interval interpretation | E
+--- q
+What does a 95% confidence interval mean?
+--- answer
+If we repeated the experiment many times and built an interval the same way each time, about 95% of those intervals would contain the true parameter. It's a statement about the **procedure**, not "95% probability the true value is in this specific interval" (that's a Bayesian credible interval).
+
+Practical use: the CI shows the plausible range of the effect. If a lift CI is [+0.2%, +3.1%] the effect is likely positive but could be small; if it's [−1%, +4%] we can't rule out zero.
+
+=== Bayes' theorem: cheater detection | M
+--- q
+1% of players cheat. A detector flags 95% of cheaters and wrongly flags 2% of honest players. A player is flagged. Probability they actually cheat?
+--- answer
+P(C|F) = P(F|C)·P(C) / P(F)
+- P(F|C)·P(C) = 0.95 × 0.01 = 0.0095
+- P(F) = 0.0095 + 0.02 × 0.99 = 0.0095 + 0.0198 = 0.0293
+- P(C|F) = 0.0095 / 0.0293 ≈ **32%**
+
+Lesson: with a low base rate, most flags are false positives. Don't auto-ban; add a second signal or human review. This is precision vs recall in a classifier.
+
+=== Common distributions | M
+--- q
+When would you use Bernoulli/binomial, Poisson, exponential, geometric, normal and log-normal? Give game/product examples.
+--- answer
+- **Bernoulli / Binomial**: yes/no outcomes; number of converters out of n users (purchase, D1 retained).
+- **Geometric**: number of trials until first success; sessions until first purchase, attempts to beat a level.
+- **Poisson**: count of events in a fixed interval with a constant rate; purchases per hour, crashes per day. Mean = variance (check for **overdispersion** → negative binomial).
+- **Exponential**: time between Poisson events; memoryless; time until next session. Survival/hazard models generalize it (Weibull).
+- **Normal**: sums/means (via CLT), measurement noise.
+- **Log-normal / Pareto**: skewed positive quantities like revenue per payer, session length.
+- **Beta**: distribution of a probability; Bayesian prior for conversion rates. **Gamma**: positive skewed amounts, waiting time for k events.
+
+=== Expected value: rerolling a die | M
+--- q
+You roll a fair die and can reroll once, keeping the second roll if you reroll. What's the optimal strategy and expected value?
+--- answer
+Without rerolling, E = 3.5. After the first roll, reroll if the value is below 3.5, i.e. on 1, 2, 3.
+E = P(4,5,6) × E[first | 4–6] + P(1–3) × 3.5 = 0.5 × 5 + 0.5 × 3.5 = **4.25**.
+
+General lesson: compare the current value to the expected value of continuing (dynamic programming, like optimal stopping). Same logic appears in gacha/loot-box expected-cost questions.
+
+=== Expected cost of a gacha / loot box | M
+--- q
+A loot box drops a legendary with probability 2% per pull, at $1 per pull. What's the expected cost to get one? With a pity rule guaranteeing it on pull 50?
+--- answer
+Without pity: pulls ~ geometric(p = 0.02), E[pulls] = 1/p = **50 → $50**.
+
+With pity at 50: E[pulls] = Σ_{k=0}^{49} P(not yet after k pulls) = Σ_{k=0}^{49} 0.98^k = (1 − 0.98^50)/0.02 ≈ (1 − 0.364)/0.02 ≈ **31.8 pulls → ~$31.8**.
+
+Probability of needing the pity pull: 0.98^49 ≈ 37%. These calculations matter for monetization design, player fairness, and regulatory disclosure of drop rates.
+
+=== Law of large numbers vs CLT | E
+--- q
+What's the difference between the law of large numbers and the central limit theorem?
+--- answer
+- **LLN**: the sample mean converges to the true mean as n grows. (Where it ends up.)
+- **CLT**: the distribution of the sample mean around the true mean is approximately normal with SE σ/√n. (How it fluctuates on the way.)
+
+=== Maximum likelihood estimation | M
+--- q
+What is MLE? Derive the MLE for a conversion rate p from n users with k conversions.
+--- answer
+MLE picks parameters that maximize the probability of the observed data. L(p) = p^k (1−p)^(n−k). Log-likelihood ℓ = k log p + (n−k) log(1−p). Setting dℓ/dp = k/p − (n−k)/(1−p) = 0 gives **p̂ = k/n**.
+
+MLE properties: consistent, asymptotically normal and efficient. Logistic regression, Poisson regression and hazard models are fit by MLE. (My dissertation estimated a hazard model with a control-function approach by MLE, with bootstrap SEs.)
+
+=== Correlation vs causation; Simpson's paradox | M
+--- q
+Players who join a guild retain 3× better. Can we say guilds cause retention? Also explain Simpson's paradox.
+--- answer
+Not from that comparison. **Selection bias / confounding**: engaged players are more likely to join guilds *and* to retain anyway. Reverse causality is also possible (players who planned to stay join guilds).
+
+Ways to get closer to causality: an experiment (prompt a random half to join guilds; analyze as intent-to-treat), or quasi-experimental methods: compare similar players (matching/propensity scores on pre-join engagement), difference-in-differences around joining, or an instrument (e.g. random variation in guild-invite exposure).
+
+**Simpson's paradox**: a trend in every subgroup reverses when groups are combined because group sizes differ. Example: a new feature lowers overall conversion, yet raises it on both iOS and Android, because the treatment group happened to have more low-converting Android users. Fix: stratify or randomize properly.
+
+@topic A/B testing & experimentation
+
+=== Design an A/B test end to end | M
+--- q
+The team wants to test a new first-time purchase offer. Walk through the full experiment design.
+--- answer
+1. **Hypothesis**: "Showing a $0.99 starter pack on day 1 increases payer conversion within 7 days without hurting D7 retention or 30-day revenue."
+2. **Unit & randomization**: player-level, hashed player_id, stratified by platform/country if needed. Exposure logged when the offer would be shown (triggered analysis).
+3. **Metrics**: primary = 7-day payer conversion; secondary = ARPU 30d, ARPPU; **guardrails** = D7 retention, refund rate, crash rate, cannibalization of higher packs.
+4. **Sample size**: from baseline rate, MDE, α = 0.05, power = 0.8 → runtime (cover full weeks for weekday effects).
+5. **Pre-checks**: A/A test or SRM check, instrumentation QA.
+6. **Run**: no peeking (or a sequential method), fixed duration.
+7. **Analyze**: SRM, difference + CI, segment heterogeneity (pre-registered), novelty effects, long-term revenue.
+8. **Decide & communicate**: trade-offs (conversion up but revenue per payer down?), recommendation, rollout plan with holdout.
+
+=== Sample size calculation | M
+--- q
+Baseline conversion is 5%. You want to detect an absolute lift of 0.5pp (5% → 5.5%) with α = 0.05 two-sided and 80% power. Roughly how many users per group?
+--- answer
+n per group ≈ (z_{α/2} + z_β)² · [p1(1−p1) + p2(1−p2)] / δ²
+= (1.96 + 0.84)² × (0.05·0.95 + 0.055·0.945) / 0.005²
+= 7.84 × (0.0475 + 0.0520) / 0.000025
+= 7.84 × 0.0995 / 0.000025 ≈ **31,200 per group**.
+
+Rule of thumb: n ≈ 16·σ²/δ² per group. Halving the MDE quadruples the sample size. If traffic is 5,000 eligible new players/day, that's ~13 days → run 14 days (two full weeks).
+
+=== Peeking and sequential testing | M
+--- q
+A PM checks the test daily and wants to stop as soon as p < 0.05. What's wrong, and what are the alternatives?
+--- answer
+Repeatedly testing and stopping at the first significant result inflates the false positive rate well above 5% (with daily checks over a month, it can exceed 20%).
+
+Alternatives:
+- Fix the sample size/duration in advance and only decide at the end.
+- **Sequential testing** with alpha spending (O'Brien-Fleming, Pocock boundaries), mSPRT / always-valid p-values (used by Optimizely, Statsig).
+- Bayesian approach with a pre-agreed decision rule (still sensitive to stopping rules, but interpretable).
+- Peeking only for **guardrail** emergencies (crash rate spikes) is fine.
+
+=== Multiple testing | M
+--- q
+You test 20 metrics (or 5 variants) at α = 0.05. What's the problem and how do you correct?
+--- answer
+P(at least one false positive) = 1 − 0.95²⁰ ≈ **64%**.
+- **Bonferroni**: use α/m (0.0025). Simple, conservative.
+- **Holm**: step-down version, uniformly more powerful than Bonferroni.
+- **Benjamini–Hochberg**: controls the false discovery rate; good when screening many metrics/segments.
+- Better still: declare **one primary metric** in advance; treat the rest as secondary/exploratory.
+
+=== Sample ratio mismatch (SRM) | M
+--- q
+A 50/50 test has 50,800 users in control and 49,200 in treatment. Is that a problem?
+--- answer
+Chi-square test: expected 50,000 each. χ² = (800² + 800²)/50,000 = 25.6 → p ≈ 4×10⁻⁷. That's an **SRM**, so the results are not trustworthy until explained.
+
+Common causes: treatment crashes or loads slower so users aren't logged, bots filtered differently, redirects, eligibility applied after assignment, caching, assignment bug. Debug by segment (platform, app version, day) before reading metrics.
+
+=== Novelty and primacy effects; long-term impact | M
+--- q
+A new UI shows +8% engagement in week 1 but +1% in week 3. What's going on and how do you handle it?
+--- answer
+**Novelty effect**: existing users engage with anything new, then it wears off. (**Primacy/change aversion** is the reverse: an initial dip while users adapt.)
+- Plot the treatment effect by day since exposure; look at new users separately (they have no novelty bias).
+- Run longer, until the effect stabilizes.
+- Keep a long-term **holdout** group after launch.
+- For monetization changes, watch delayed effects: pulling purchases forward vs truly increasing LTV.
+
+=== Network effects / interference | H
+--- q
+You want to test a new guild chat feature. Why might a user-level randomized test be biased, and what designs fix it?
+--- answer
+**SUTVA violation**: a treated user's behavior affects control users (they chat with them), so control is contaminated and the measured difference is biased (usually toward zero). Same issue in marketplaces (shared supply) and multiplayer games (matchmaking pools).
+
+Fixes:
+- **Cluster randomization**: randomize whole guilds/servers/regions; analyze at cluster level (fewer units → less power; use cluster-robust SEs).
+- **Ego-network** or graph-cluster randomization.
+- **Switchback** tests (alternate treatment over time) for marketplace/economy-wide changes.
+- Geo experiments for marketing.
+
+=== Variance reduction (CUPED) | H
+--- q
+Experiments on revenue take forever to reach significance. How can you reduce variance?
+--- answer
+- **CUPED**: use a pre-experiment covariate X (e.g. each user's spend in the 2 weeks before) to adjust: Y_cuped = Y − θ(X − mean(X)), with θ = cov(X, Y)/var(X). Variance shrinks by a factor (1 − ρ²). With ρ = 0.6 you need ~36% fewer users. Unbiased because X is unaffected by treatment.
+- Regression adjustment (ANCOVA) with pre-period covariates (equivalent idea).
+- **Winsorize/cap** extreme values (whales) at the 99.9th percentile.
+- Use less noisy metrics (conversion instead of revenue, or a proxy validated against revenue).
+- **Stratified randomization** on key predictors.
+- **Triggered analysis**: include only users who actually saw the change.
+
+=== Heterogeneous treatment effects | H
+--- q
+Overall effect is flat. How would you find whether some segments benefit and others are hurt?
+--- answer
+- Pre-registered segment cuts (new vs veteran, payer vs non-payer, platform, country) with multiple-testing correction.
+- Regression with interaction terms: Y = α + τT + βX + γ(T×X).
+- ML methods: **causal forests** / generalized random forests, meta-learners (T-, S-, X-learner), uplift models; validate with held-out data (Qini/uplift curves).
+- Act carefully: personalize only if the gain is robust and the segment is actionable.
+
+At Pixelberry I analyzed heterogeneous responses and treatment effects in surveys and A/B tests to guide live-ops and monetization targeting.
+
+=== Choosing metrics: north star, guardrails, proxies | M
+--- q
+What makes a good experiment metric? Define primary, secondary and guardrail metrics for a new daily-reward feature.
+--- answer
+Good metric: **aligned** with long-term value, **sensitive** enough to move within the test, **attributable**, **robust** (hard to game), and **timely**.
+
+Daily rewards example:
+- **Primary**: D7 retention (or days active in first 14 days).
+- **Secondary**: sessions/day, session length, D30 retention, IAP conversion.
+- **Guardrails**: revenue per user (free currency could cannibalize purchases), in-game currency inflation (sink/faucet balance), crash rate, uninstall rate.
+
+=== Analyzing a ratio metric (e.g., revenue per session) | H
+--- q
+Your metric is revenue per session, but you randomized by user. Why can't you use a naive t-test on sessions?
+--- answer
+Sessions from the same user are correlated, so treating sessions as independent underestimates the variance → too many false positives. The metric is a ratio of two user-level sums: R = ΣY_u / ΣN_u.
+
+Options: **delta method** to compute Var(R) using user-level means and covariance; **bootstrap at the user level**; or aggregate to user level and use a user-level metric. Rule: the analysis unit should match (or account for) the randomization unit.
+
+@topic Causal inference without experiments
+
+=== When you can't run an A/B test | M
+--- q
+You can't randomize (e.g. a country-wide price change already happened). Which methods would you use?
+--- answer
+- **Difference-in-differences (DiD)**: compare the change in treated vs untreated groups before/after; assumes **parallel trends**.
+- **Synthetic control**: weighted combination of untreated units that mimics the treated unit pre-period (good for one treated country/game).
+- **Regression discontinuity (RDD)**: treatment assigned by a threshold (players above level 20 get the offer); compare just above vs just below.
+- **Instrumental variables (IV/2SLS)**: a variable that shifts treatment but affects the outcome only through treatment.
+- **Matching / propensity scores / inverse probability weighting**: balance observed confounders (doesn't fix unobserved ones).
+- **Interrupted time series / Bayesian structural time series (CausalImpact)**.
+
+State assumptions explicitly and run placebo/robustness checks.
+
+=== Difference-in-differences | M
+--- q
+A new event launched in Brazil only. Revenue per DAU in Brazil went from $0.10 to $0.14; in comparable Latin American countries from $0.11 to $0.12. Estimate the effect and state the key assumption.
+--- answer
+DiD = (0.14 − 0.10) − (0.12 − 0.11) = 0.04 − 0.01 = **+$0.03 per DAU**.
+
+Key assumption: **parallel trends**: without the event, Brazil would have changed like the comparison countries. Check pre-period trends (event-study plot of leads/lags), watch for concurrent shocks (holidays, currency moves, marketing in Brazil), and cluster standard errors by country. Regression form: Y = α + β·Treated + γ·Post + δ·(Treated×Post) + ε, δ is the effect.
+
+=== Instrumental variables and 2SLS | H
+--- q
+Explain IV and 2SLS. What makes a valid instrument? Give an example.
+--- answer
+Use IV when the treatment is endogenous (correlated with unobserved factors that affect the outcome).
+- **Relevance**: the instrument Z strongly predicts treatment T (check first-stage F > 10).
+- **Exclusion**: Z affects the outcome Y only through T.
+- **Independence**: Z is as good as random with respect to unobservables.
+
+**2SLS**: stage 1 regress T on Z (+ controls) → fitted T̂; stage 2 regress Y on T̂. Estimates the **LATE**, the effect for "compliers" whose treatment is moved by Z.
+
+Example: effect of joining a guild on retention, using random variation in whether a player received an auto-invite (an encouragement design). My CEO-turnover paper used a quasi-experimental IV approach with 2SLS.
+--- concepts
+- **Control function approach**: include the first-stage residual in the second stage to correct endogeneity; useful in nonlinear models (e.g. hazard/probit), which is how I used it in my VC dissertation.
+
+=== Propensity score matching | M
+--- q
+How does propensity score matching work, and what are its limitations?
+--- answer
+1. Model P(treated | X) with logistic regression or boosting on **pre-treatment** covariates.
+2. Match treated units to control units with similar scores (nearest neighbor, caliper), or weight by inverse probability (IPW).
+3. Check **balance** (standardized mean differences < 0.1) and **overlap** (common support).
+4. Compare outcomes.
+
+Limitations: only adjusts for **observed** confounders; sensitive to model specification; discards unmatched units. Doubly robust estimators (AIPW) combine outcome modeling and propensity weighting.
+
+=== Regression discontinuity | M
+--- q
+Players reaching level 10 unlock a shop. How would you estimate the shop's effect on spend using RDD?
+--- answer
+Compare players just above vs just below the threshold (level 9.x vs 10.x by XP), where they're otherwise similar. Fit local linear regressions on each side of the cutoff and estimate the jump at level 10.
+
+Checks: no manipulation of the running variable (density test, e.g. McCrary), covariates smooth at the cutoff, robustness to bandwidth. Caveat: it estimates the effect **at the threshold** only, and the cutoff may coincide with other unlocks (bundled changes).
+
+=== Survival / hazard models for churn | M
+--- q
+Why use survival analysis for churn instead of a simple classification?
+--- answer
+- Churn is about **time until** an event, and many users are **right-censored** (still active, we don't know when they'll churn). Classification on a fixed window throws away timing and mishandles censoring.
+- **Kaplan–Meier** gives the survival curve (retention curve) nonparametrically; compare cohorts with a log-rank test.
+- **Cox proportional hazards** estimates how covariates scale the hazard: h(t|x) = h₀(t)·exp(βx); hazard ratios are interpretable ("payers churn 40% slower").
+- Check the proportional hazards assumption; alternatives: AFT models, discrete-time logistic hazard, survival forests.
+
+I estimated hazard models in my dissertation (time until VC investment) and used similar thinking for churn.
+
+=== Panel data and fixed effects | M
+--- q
+What do fixed effects do in a panel regression?
+--- answer
+With repeated observations per unit (player, game, startup), unit fixed effects absorb all **time-invariant** unobserved differences (skill, taste, studio quality) by using only within-unit variation. Time fixed effects absorb shocks common to everyone in a period (seasonality, holidays). Two-way FE: Y_it = α_i + λ_t + βX_it + ε_it.
+
+Limits: can't estimate effects of time-invariant variables; doesn't fix time-varying confounders; cluster SEs by unit. Staggered-adoption DiD with two-way FE can be biased; newer estimators (Callaway–Sant'Anna, Sun–Abraham) address it.
+
+@topic Machine learning fundamentals
+
+=== Bias–variance trade-off | E
+--- q
+Explain the bias–variance trade-off and how it shows up in practice.
+--- answer
+Expected error = **bias²** (systematic error from a too-simple model) + **variance** (sensitivity to the particular training sample) + irreducible noise.
+- High bias / underfitting: training and validation error both high. Fix: more features, more flexible model, less regularization.
+- High variance / overfitting: low training error, much higher validation error. Fix: more data, regularization, simpler model, feature selection, bagging, early stopping, cross-validation for tuning.
+
+=== L1 vs L2 regularization | M
+--- q
+Compare Lasso (L1) and Ridge (L2). Why does Lasso do feature selection?
+--- answer
+- **Ridge (L2)**: penalty λΣβ². Shrinks coefficients toward 0 smoothly; handles multicollinearity well; keeps all features.
+- **Lasso (L1)**: penalty λΣ|β|. The diamond-shaped constraint has corners on the axes, so the optimum often lands where some β are exactly 0 → **automatic feature selection**.
+- **Elastic Net**: mix of both; good with many correlated features (Lasso picks one arbitrarily).
+- Standardize features first; tune λ by cross-validation.
+
+At Retina AI I productized feature selection with Lasso and boosted trees to rank which consumer attributes explain customer lifetime value.
+
+=== Cross-validation and leakage | M
+--- q
+How do you do cross-validation properly? Give three examples of data leakage.
+--- answer
+k-fold CV: split into k folds, train on k−1, validate on the held-out fold, average the score; tune hyperparameters inside CV, then evaluate once on an untouched test set. Use **stratified** folds for imbalanced classes, **group** folds when a user has many rows, and **time-based** splits for forecasting/churn.
+
+Leakage examples:
+1. Scaling/imputing/feature-selecting on the full dataset before splitting (fit inside a pipeline instead).
+2. Features computed with information after the prediction time (e.g. "total sessions in month" when predicting churn at day 7).
+3. Same user in train and test (random row split on user-event data).
+4. Target encoding without out-of-fold computation.
+
+=== Classification metrics | M
+--- q
+Explain precision, recall, F1, ROC-AUC and PR-AUC. Which would you use for churn prediction where 5% churn?
+--- answer
+- **Precision** = TP/(TP+FP): of those flagged, how many truly churn.
+- **Recall** = TP/(TP+FN): of true churners, how many we catch.
+- **F1**: harmonic mean of precision and recall.
+- **ROC-AUC**: probability a random positive is ranked above a random negative; threshold-independent; can look optimistic with heavy imbalance.
+- **PR-AUC**: precision-recall trade-off; more informative when positives are rare.
+- Accuracy is useless at 5% churn (predict "nobody churns" → 95%).
+
+For churn: use PR-AUC / recall at top-k (we can only target the top 10% with offers), plus **calibration** if probabilities feed expected-value decisions. Pick the threshold by business cost: value of saving a churner × uplift − cost of the incentive.
+
+=== Logistic regression | M
+--- q
+How does logistic regression work, and how do you interpret its coefficients?
+--- answer
+Models log-odds as linear: log(p/(1−p)) = β₀ + βx. Fit by maximum likelihood (log-loss). A coefficient β means a one-unit increase in x multiplies the **odds** by e^β (e.g. β = 0.4 → odds × 1.49, +49%). Assumptions: linear in log-odds, independent observations, little multicollinearity. Pros: fast, interpretable, calibrated-ish probabilities; a strong baseline before trees.
+
+=== Linear regression assumptions | M
+--- q
+What are the OLS assumptions, and what happens when they break?
+--- answer
+1. **Linearity** in parameters → biased fit; add transforms/interactions.
+2. **Exogeneity** E[ε|X] = 0 (no omitted variables, no reverse causality) → biased coefficients; the big one for causal claims.
+3. **Homoskedasticity** → coefficients unbiased but SEs wrong; use robust (HC) SEs.
+4. **Independent errors** → wrong SEs; cluster SEs (users, time).
+5. **No perfect multicollinearity**; high collinearity inflates variance (check **VIF** > 5–10).
+6. Normal errors: only needed for small-sample exact inference.
+
+=== Decision trees, random forests, gradient boosting | M
+--- q
+Compare a single decision tree, random forest and gradient boosting (XGBoost/LightGBM).
+--- answer
+- **Decision tree**: recursive splits minimizing impurity (Gini/entropy) or MSE. Interpretable; high variance; overfits deep.
+- **Random forest** (bagging): many deep trees on bootstrap samples with random feature subsets; average predictions. Reduces variance, robust, little tuning, parallel.
+- **Gradient boosting**: shallow trees added sequentially, each fitting the residuals/gradient of the loss; reduces bias. Usually the best on tabular data, but needs tuning (learning rate, depth, n_estimators, subsampling) and early stopping.
+- Trees handle nonlinearity and interactions, need no scaling, and LightGBM/XGBoost handle missing values.
+
+=== Feature importance and SHAP | M
+--- q
+How would you explain which features drive a churn model's predictions?
+--- answer
+- **Impurity-based importance**: fast but biased toward high-cardinality features.
+- **Permutation importance**: drop in validation score when a feature is shuffled; model-agnostic; misleading with correlated features.
+- **SHAP values**: game-theoretic contribution of each feature to each prediction; consistent; global (mean |SHAP|) and local (why *this* player is at risk). Beeswarm plots show direction.
+- **Partial dependence / ICE** plots for shape of effects.
+Remember: importance ≠ causation. "Low session count predicts churn" doesn't mean forcing sessions prevents churn.
+
+=== Class imbalance | M
+--- q
+How do you handle a 1:50 class imbalance (e.g. predicting payers)?
+--- answer
+- Use the right metrics (PR-AUC, recall@k, lift), not accuracy.
+- **Class weights** (`class_weight='balanced'`, `scale_pos_weight`) — usually the first thing to try.
+- Resampling: undersample negatives, oversample positives (SMOTE) — only on the training folds.
+- Tune the decision threshold to the business cost instead of 0.5.
+- Recalibrate probabilities after resampling (Platt/isotonic) if you use them as probabilities.
+- More informative features beat clever resampling.
+
+=== Clustering: k-means and choosing k | M
+--- q
+How does k-means work? How do you choose k and validate the segments?
+--- answer
+Algorithm: initialize k centroids (k-means++), assign points to the nearest centroid, recompute centroids as means, repeat until stable. Minimizes within-cluster sum of squares.
+- Scale features; transform skewed ones (log); k-means assumes roughly spherical, similar-size clusters.
+- Choose k with the elbow plot, silhouette score, gap statistic, and **business usefulness** (5 actionable segments beat 11 marginal ones).
+- Validate: stability across samples/seeds, profile each cluster, check that segments behave differently on outcomes (retention, spend) and that they're actionable.
+- Alternatives: Gaussian mixtures (soft clusters), DBSCAN/HDBSCAN (arbitrary shapes, outliers), hierarchical clustering.
+
+=== PCA and dimensionality reduction | M
+--- q
+What does PCA do? When is it useful?
+--- answer
+PCA finds orthogonal directions (principal components) of maximum variance via eigen-decomposition of the covariance matrix (or SVD). Projecting onto the top components compresses correlated features into fewer uncorrelated ones.
+- Standardize first.
+- Choose components by explained variance (e.g. 90%) or scree plot.
+- Uses: reduce many correlated behavioral features before clustering, remove multicollinearity, visualization, noise reduction.
+- Downsides: components are harder to interpret; linear only (t-SNE/UMAP for nonlinear visualization, not for features in production).
+
+=== RFM features | E
+--- q
+What is RFM and how would you use it?
+--- answer
+**Recency** (days since last purchase/session), **Frequency** (number of purchases/sessions in a window), **Monetary** (total or average spend). Simple, powerful features for segmentation (score each 1–5 by quintile, or cluster on log-transformed values), churn prediction and CLV models. In games add engagement (sessions, progression level) and social features. I diagnosed and improved RFM feature pipelines at Retina AI.
+
+=== Recommendation systems | M
+--- q
+How would you build a recommender for in-game offers or items?
+--- answer
+- **Popularity / rules baseline** (best-sellers by segment).
+- **Content-based**: item features (type, price, rarity) × player preferences.
+- **Collaborative filtering**: users who bought X also bought Y; matrix factorization (ALS) on implicit feedback (views, purchases).
+- **Learning to rank / contextual model**: gradient boosting predicting purchase probability × price → expected revenue per offer, with player state (currency balance, progression, recent purchases).
+- **Contextual bandits** to balance exploration/exploitation and adapt prices/offers online.
+- Evaluate offline (precision@k, NDCG) then online A/B; guardrails for fairness and economy balance.
+
+=== Time series forecasting | M
+--- q
+How would you forecast daily revenue for the next 90 days for financial planning?
+--- answer
+- Explore: trend, weekly seasonality, holidays/events, structural breaks (launches, UA spend changes).
+- Baselines: seasonal naive, moving averages.
+- Models: ETS/Holt-Winters, SARIMA(X) with regressors (UA spend, live-ops calendar), Prophet, gradient boosting with lag/calendar features, or a **cohort-based model**: forecast installs × retention curves × ARPDAU per cohort age (more interpretable for games).
+- Backtest with rolling-origin evaluation (MAPE/WAPE), provide prediction intervals and scenarios (conservative/base/upside).
+I built forecasting and financial models for fundraising and strategic planning at Alloy & Reach and Pixelberry.
+
+=== Churn prediction model end to end | H
+--- q
+Walk me through building a churn model for a mobile game.
+--- answer
+1. **Define churn**: e.g. no session for 14 days after an observation date (validate that 14 days of inactivity really predicts no return).
+2. **Framing**: snapshot players on observation dates; features use data up to the snapshot only; label from the next 14 days.
+3. **Features**: recency/frequency/monetary, session trends (last 7 vs previous 7 days), progression speed, stuck levels, social (guild, friends), economy balance (currency hoarding or running out), purchase history, device/country, days since install.
+4. **Model**: logistic regression baseline → LightGBM; time-based validation; PR-AUC, recall@top-10%, calibration.
+5. **Explain**: SHAP to find drivers and segments.
+6. **Act**: predicting churn isn't the goal; reducing it is. Run an **uplift experiment**: target at-risk players with interventions (offer, push, difficulty tweak) vs holdout; measure incremental retention and revenue.
+7. **Productionize**: daily scoring pipeline, feature store, monitoring for drift, retraining cadence.
+
+=== LTV modeling | H
+--- q
+How would you predict player lifetime value early (e.g. after day 3) to guide user acquisition bidding?
+--- answer
+- **Target**: revenue in first 180 or 365 days (define horizon), including ad revenue.
+- **Approaches**: (a) cohort curve method: LTV_D180 = LTV_D7 × multiplier fit on mature cohorts per channel/country; (b) BG/NBD + Gamma-Gamma for repeat purchases (non-contractual); (c) ML: predict P(payer) × expected spend (two-part/hurdle model) because most users pay $0 and revenue is heavy-tailed; LightGBM with Tweedie loss is a good one-step option.
+- **Features**: day-0–3 behavior (sessions, progression, early purchase, ad views), acquisition channel, country, device price.
+- **Evaluation**: aggregated error at the **cohort/campaign level** (what bidding uses), calibration, rank quality (top-decile capture).
+- **Use**: ROAS-based bidding, payback period, budget allocation.
+I built LTV and CLV models at Uprising Labs and Retina AI.
+
+=== Model monitoring and drift | M
+--- q
+Your model was great at launch but performance degraded. What do you monitor?
+--- answer
+- **Data drift**: feature distributions vs training (PSI, KS tests), missing rates, schema changes.
+- **Prediction drift**: score distribution shifts.
+- **Concept drift**: the relationship X → y changed (new game update, new UA channel); detected once labels arrive (performance by week).
+- **Pipeline health**: freshness, volume, feature computation errors.
+- Response: retrain on recent data on a schedule or triggered by drift, champion/challenger evaluation, shadow deployments, keep the business KPI (retained users saved) as the ultimate monitor.
+
+@topic Product sense & metrics
+
+=== DAU dropped 10% yesterday | M
+--- q
+DAU dropped 10% yesterday. How do you investigate?
+--- answer
+1. **Is it real?** Check data pipeline health: late/missing partitions, logging changes, a new app version's tracking, timezone, bot filtering. Compare with other sources (server logs, store data).
+2. **Is it unusual?** Seasonality (day of week, holidays, end of an event), compare to the same day last week.
+3. **Segment** to localize: platform, app version, country, new vs returning, acquisition channel, game mode. One segment usually explains most of the drop.
+4. **Internal changes**: releases, server outages, crash rate, login failures, live-ops calendar, UA campaign paused, price/offer changes.
+5. **External**: app store featuring ended, OS update, competitor launch, payment/ad network outage.
+6. **Funnel**: installs → logins → session starts — where does the drop begin?
+7. Quantify impact, communicate, recommend fixes and monitoring.
+
+=== Core metrics for a free-to-play game | E
+--- q
+Which KPIs would you put on a free-to-play game's executive dashboard, and how are they defined?
+--- answer
+- **Acquisition**: installs, CPI, organic share, ROAS (D7/D30).
+- **Engagement**: DAU, MAU, **stickiness** (DAU/MAU), sessions per DAU, session length.
+- **Retention**: D1 / D7 / D30 retention by install cohort.
+- **Monetization**: revenue, **ARPDAU** (revenue/DAU), **payer conversion** (payers/DAU or per cohort), **ARPPU** (revenue/payers), ad revenue, LTV.
+- **Economy health**: currency sinks vs faucets, inflation (median balance over time), item price indexes.
+- **Unit economics**: LTV/CAC, payback period.
+I built KPI frameworks like this across 10+ studios at Uprising Labs.
+
+=== Measure the success of a new feature without an experiment | M
+--- q
+A crafting system shipped to everyone with no A/B test. How do you evaluate it?
+--- answer
+- Define the goal and metrics first (crafting adoption, retention, economy sinks, revenue).
+- **Adoption funnel**: saw → tried → repeated.
+- **Pre/post with controls**: interrupted time series, adjusting for seasonality and concurrent launches.
+- **Staggered rollout / geography** → DiD, if it launched at different times.
+- **Matching**: compare adopters with similar non-adopters on pre-launch behavior (still selection-prone; treat as suggestive).
+- **Dose-response**: more crafting → more retention, conditional on pre-period engagement.
+- Be explicit about uncertainty, and recommend a holdout for the next major feature.
+
+=== Pricing / IAP experiment | M
+--- q
+Should we raise the price of the $4.99 gem pack to $5.99? How would you decide?
+--- answer
+- Think in **revenue = conversion × price**, plus cannibalization across packs and long-term LTV effects.
+- Price elasticity: estimate from past price tests, regional pricing differences, sales events (with caution).
+- Design a test: randomize at the player level (or by region if store pricing makes per-user prices impossible; App Store pricing often requires different SKUs). Primary metric: revenue per user over 30 days; guardrails: payer conversion, retention, refund rate, store reviews.
+- Analyze cross-pack substitution (do buyers move to the $9.99 pack?), heterogeneity by payer tier.
+- Consider fairness and perception; communicate as value (more gems) rather than pure increase.
+I led data-driven IAP pricing at Pixelberry.
+
+=== Game economy: sinks and faucets | M
+--- q
+Players' soft-currency balances are growing fast and items feel cheap. How do you diagnose and fix inflation?
+--- answer
+- **Measure**: daily faucets (currency created: rewards, quests, sales) vs sinks (currency destroyed: upgrades, crafting, fees) per DAU; median and p90 balances by level/cohort; time-to-afford key items.
+- **Diagnose**: which faucets grew (new event, exploit, bot farming), which sinks are underused, whether whales or everyone hoard.
+- **Fix**: add valuable, repeatable sinks (upgrades, cosmetics, crafting fees, auctions with tax), tune faucet rewards, cap/decay mechanisms, fix exploits; simulate changes before shipping (agent-based or spreadsheet economy models).
+- **Test**: A/B where feasible, otherwise staged rollout with monitoring; guardrails on retention and sentiment.
+This is the core of my economy design work at The Sandbox, Pixelberry and Uprising Labs.

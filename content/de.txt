@@ -1,0 +1,454 @@
+@section de | Data Engineering | ETL/ELT, modeling, pipelines, Spark, streaming, warehouses and system design.
+
+@topic Foundations
+
+=== ETL vs ELT | E
+--- q
+What's the difference between ETL and ELT? When would you choose each?
+--- answer
+- **ETL (Extract → Transform → Load)**: transform data on a separate processing layer (Spark, Python, an ETL tool) *before* loading into the warehouse. Typical for on-prem warehouses with expensive compute, strict schemas, or when you must clean/mask PII before it lands.
+- **ELT (Extract → Load → Transform)**: load raw data into a cloud warehouse/lakehouse first, then transform with SQL inside it (dbt, Snowflake, BigQuery, Databricks). Typical today because storage is cheap and warehouse compute scales.
+
+Choose **ELT** for flexibility (raw data kept, transformations re-runnable, analysts can iterate in SQL). Choose **ETL** when data must be filtered/anonymized before storage, volumes are huge and need heavy non-SQL processing, or the target can't do the transformation.
+--- concepts
+- Layers in ELT: **raw/bronze** (as ingested) → **staging/silver** (cleaned, typed, deduped) → **marts/gold** (business-ready aggregates, star schemas).
+
+=== Batch vs streaming | E
+--- q
+Compare batch and stream processing. Give a game-analytics example of each.
+--- answer
+- **Batch**: process bounded chunks on a schedule (hourly/daily). Simpler, cheaper, easy to backfill and reprocess. Example: nightly KPI tables (DAU, retention, revenue by cohort).
+- **Streaming**: process unbounded events continuously with seconds-level latency. More complex (state, ordering, late data, exactly-once). Example: live leaderboards, fraud/cheat detection, live-ops alerts when the in-game economy inflates.
+- **Micro-batch** (Spark Structured Streaming) sits in between.
+
+Ask: what latency does the decision actually need? Most analytics is fine with hourly batch; pay streaming complexity only when a minute matters.
+
+=== OLTP vs OLAP | E
+--- q
+What's the difference between OLTP and OLAP systems?
+--- answer
+| | OLTP | OLAP |
+|---|---|---|
+| Purpose | run the app (transactions) | analyze the business |
+| Queries | many small reads/writes by key | few large scans & aggregations |
+| Schema | normalized (3NF) | denormalized (star schema) |
+| Storage | row-oriented (Postgres, MySQL) | column-oriented (Snowflake, BigQuery, Redshift) |
+| Example | player buys a gem pack | revenue by country by week |
+
+Never run heavy analytics directly on the production OLTP database: replicate/ingest it (CDC) into the warehouse.
+
+=== Data warehouse vs data lake vs lakehouse | M
+--- q
+Explain warehouse, lake and lakehouse.
+--- answer
+- **Data warehouse**: structured, schema-on-write, SQL, governed, fast BI (Snowflake, BigQuery, Redshift).
+- **Data lake**: cheap object storage (S3, ADLS, GCS) holding any format (JSON, Parquet, images), schema-on-read. Flexible but can become a "data swamp" without governance; no ACID by default.
+- **Lakehouse**: lake storage + table format that adds ACID transactions, schema enforcement, time travel, and fast SQL (Delta Lake on Databricks, Apache Iceberg, Hudi). One copy of data for BI and ML.
+
+=== Row vs columnar storage; file formats | M
+--- q
+Why are columnar formats faster for analytics? Compare CSV, JSON, Avro, Parquet and ORC.
+--- answer
+Analytics queries read **few columns across many rows**. Columnar storage reads only the needed columns, compresses well (similar values together), and stores min/max statistics per block so engines can skip data (**predicate pushdown**).
+
+- **CSV**: row text, no schema/types, no compression; human-readable, universal.
+- **JSON**: semi-structured, nested, verbose; common for raw event payloads.
+- **Avro**: row-based binary with embedded schema and good **schema evolution**; great for streaming/Kafka and write-heavy ingestion.
+- **Parquet**: columnar, compressed, nested support; the default for analytics/lakes.
+- **ORC**: columnar, Hive ecosystem, similar to Parquet.
+
+=== CAP theorem and consistency | M
+--- q
+What does the CAP theorem say? Where does it matter for data engineers?
+--- answer
+In a distributed system with a **network partition (P)**, you must choose between **consistency (C)** (every read sees the latest write) and **availability (A)** (every request gets a response). Without partitions you can have both.
+
+Practical relevance: eventual consistency in distributed stores (Cassandra, DynamoDB), read replicas lagging the primary, and why a dashboard reading a replica may be a few seconds behind. Analytics pipelines usually prefer correctness + reprocessing over instant availability.
+
+@topic Data modeling
+
+=== Star vs snowflake schema; fact vs dimension | E
+--- q
+What are fact and dimension tables? Compare star and snowflake schemas.
+--- answer
+- **Fact table**: measurable events at a defined grain, mostly foreign keys + numeric measures. E.g. `fact_purchase(purchase_id, player_key, item_key, date_key, amount_usd, quantity)`.
+- **Dimension table**: descriptive context to slice by. E.g. `dim_player(player_key, country, install_date, platform)`, `dim_item`, `dim_date`.
+- **Star schema**: fact in the center, denormalized dimensions one join away. Simple, fast for BI.
+- **Snowflake schema**: dimensions normalized into sub-dimensions (`dim_item → dim_item_category`). Less redundancy, more joins.
+
+Most analytics teams choose star schemas (or one wide table per use case) for query simplicity.
+--- concepts
+- **Additive** measures (revenue) can be summed across all dimensions; **semi-additive** (account balance) not across time; **non-additive** (ratios, distinct counts) must be recomputed.
+
+=== Grain of a fact table | M
+--- q
+What does "grain" mean, and why should you declare it first?
+--- answer
+The **grain** is exactly what one row represents: "one row per purchase", "one row per player per day", "one row per session". Declare it before choosing columns because:
+- it determines which dimensions and measures fit,
+- mixing grains causes double counting (e.g. joining daily player stats to purchase rows inflates DAU),
+- it defines the uniqueness test (`unique(player_id, date)`).
+
+Prefer the **lowest atomic grain** for the base fact; build aggregates (daily, weekly) on top.
+
+=== Slowly changing dimensions (SCD types) | M
+--- q
+Explain SCD Type 0, 1, 2, 3. Which would you use for a player's country or subscription tier?
+--- answer
+- **Type 0**: never changes (original install date).
+- **Type 1**: overwrite; no history (fixing a typo in a name).
+- **Type 2**: add a new row per change with `valid_from`, `valid_to`, `is_current`; full history. Use when facts must be attributed to the value **at that time**, e.g. revenue by subscription tier at purchase time, or player country for tax.
+- **Type 3**: keep "previous value" in an extra column; limited history.
+- (Type 4 = separate history table; Type 6 = 1+2+3 hybrid.)
+
+Facts join to SCD2 on `fact.event_ts BETWEEN dim.valid_from AND dim.valid_to` (or to a surrogate key captured at load time).
+
+=== Implement an SCD Type 2 upsert | H
+--- q
+`dim_player(player_id, tier, valid_from, valid_to, is_current)`. `stg_player(player_id, tier, updated_at)` holds today's snapshot. Expire changed rows and insert new versions.
+--- build
+? Step 1: close out current rows whose tier changed
++ UPDATE dim_player d\nSET valid_to = s.updated_at, is_current = FALSE\nFROM stg_player s\nWHERE d.player_id = s.player_id\n  AND d.is_current\n  AND d.tier <> s.tier;
+- UPDATE dim_player d\nSET tier = s.tier\nFROM stg_player s\nWHERE d.player_id = s.player_id; :: that's Type 1: history is overwritten
+- DELETE FROM dim_player d\nUSING stg_player s\nWHERE d.player_id = s.player_id; :: deletes history
+? Step 2: insert new versions for changed or brand-new players
++ INSERT INTO dim_player (player_id, tier, valid_from, valid_to, is_current)\nSELECT s.player_id, s.tier, s.updated_at, '9999-12-31', TRUE\nFROM stg_player s\nLEFT JOIN dim_player d\n  ON d.player_id = s.player_id AND d.is_current\nWHERE d.player_id IS NULL;
+- INSERT INTO dim_player (player_id, tier, valid_from, valid_to, is_current)\nSELECT s.player_id, s.tier, s.updated_at, '9999-12-31', TRUE\nFROM stg_player s; :: inserts duplicates for unchanged players every run
+--- answer
+After step 1, changed players no longer have a current row, so the anti-join in step 2 picks up both changed and new players while skipping unchanged ones. Run both in one transaction. Delta Lake/Snowflake can do it in a single `MERGE` with a union trick. dbt has this built in as **snapshots**. Using a far-future `valid_to` (instead of NULL) makes BETWEEN joins simple.
+
+=== Natural vs surrogate keys | E
+--- q
+What's a surrogate key, and why use one in a warehouse?
+--- answer
+- **Natural key**: business identifier (email, platform player id, SKU).
+- **Surrogate key**: system-generated id (integer sequence or hash of natural key + valid_from).
+
+Reasons for surrogates in dimensions: natural keys can change or be reused, different sources use different ids (iOS vs Android ids for the same player), SCD2 needs one key per version, and integer/hash keys join faster. A deterministic hash (`md5(source || player_id)`) keeps loads idempotent.
+
+=== Design a schema for game telemetry | H
+--- q
+Design the warehouse model for gameplay telemetry from 5+ game studios (sessions, level progress, economy transactions, purchases, ads).
+--- answer
+**Ingestion contract**: one standardized event envelope for every studio: `event_id (uuid), event_name, event_ts (client), received_ts (server), game_id, studio_id, player_id, session_id, platform, app_version, country, payload (JSON)`. Validate against versioned schemas per event_name.
+
+**Layers**
+- Bronze: raw events, partitioned by `received_date`, `game_id`; append-only.
+- Silver: typed per-event tables (`fct_session`, `fct_level_event`, `fct_economy_txn`, `fct_purchase`, `fct_ad_impression`), deduped on `event_id`, late data handled.
+- Gold: `dim_player` (SCD2 for tier/country), `dim_game`, `dim_item`, `dim_date`; aggregates `agg_player_day` (one row per player per day: sessions, minutes, spend, currency earned/spent) and `agg_game_day` (DAU, revenue, ARPDAU, D1/D7 retention, sink/faucet balance).
+
+**Economy-specific**: `fct_economy_txn(player_id, ts, currency, amount (+faucet/−sink), source, item_id, balance_after)` so you can monitor inflation and sink/faucet ratios.
+
+**Why it works**: one schema across studios enables cross-game benchmarks; player-day grain powers retention, segmentation, churn and LTV models; JSON payload keeps flexibility while core fields stay typed. (This is essentially the Gamers Lab design I led.)
+
+@topic Pipeline design
+
+=== Idempotency | M
+--- q
+What does it mean for a pipeline to be idempotent, and how do you achieve it?
+--- answer
+Running the same job for the same input/period **multiple times produces the same result** (no duplicates, no double-counted revenue). Essential because retries, backfills and reruns are routine.
+
+Techniques:
+- **Overwrite by partition**: delete/replace the partition for `ds = '2024-06-01'` instead of appending (`INSERT OVERWRITE`, `replaceWhere` in Delta).
+- **MERGE/upsert on a unique key** (event_id, (player_id, date)).
+- Deterministic transformations (no `NOW()` inside logic; pass the run date as a parameter).
+- Dedup on event_id at the silver layer.
+- Write to a temp location then atomically swap/rename.
+
+=== Full load vs incremental load, CDC and watermarks | M
+--- q
+How do you load only new or changed data? What's CDC?
+--- answer
+- **Full load**: reload everything. Simple; fine for small dimensions.
+- **Incremental (high-watermark)**: track the max `updated_at` (or id) loaded; next run pulls `WHERE updated_at > last_watermark`. Use a small overlap window and dedup to tolerate clock skew/late commits. Misses hard deletes.
+- **CDC (change data capture)**: read the database's transaction log (Debezium, Fivetran, DMS) to stream inserts/updates/**deletes** with low impact on the source. Apply with MERGE.
+- For event data: process by **partition** (event date) and reprocess the last N days to absorb late arrivals.
+
+=== Late-arriving data | M
+--- q
+Mobile game events can arrive days late (players offline). How do you handle it in daily aggregates?
+--- answer
+- Store both `event_ts` (client) and `received_ts` (server). Partition raw data by `received_date` (what arrived), report metrics by `event_date` (when it happened).
+- Each daily run **reprocesses a lookback window** (e.g. last 3–7 event dates) and overwrites those partitions idempotently.
+- Define a cutoff: data older than N days goes to a periodic backfill/restatement job; document that recent days are provisional.
+- In streaming: **watermarks** define how long to wait for late events before finalizing a window; later events go to a side output/correction.
+- Sanity-check client timestamps (device clocks are wrong; clamp to [install_ts, received_ts]).
+
+=== Deduplication of events | E
+--- q
+Your events table has duplicates from client retries. How do you dedupe?
+--- build
+? Keep one row per event_id
++ SELECT *\nFROM (\n    SELECT *, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY received_ts) AS rn\n    FROM raw_events\n    WHERE received_date >= CURRENT_DATE - 3\n) t\nWHERE rn = 1;
+- SELECT DISTINCT * FROM raw_events; :: retried events often differ in received_ts, so DISTINCT keeps both
+- SELECT event_id, MAX(received_ts) FROM raw_events GROUP BY event_id; :: dedups but throws away every other column
+--- answer
+Make the client generate a UUID `event_id` once per event so retries are identical. Dedup within a bounded window (recent partitions) to keep it cheap; streaming systems keep a state store of seen ids with a TTL.
+
+=== Backfills | M
+--- q
+A metric definition changed and you must recompute 2 years of history. How do you run the backfill safely?
+--- answer
+1. Make the job parameterized by date and idempotent (partition overwrite).
+2. Test on a few historical days; compare old vs new outputs and explain differences.
+3. Write to a **new table/version** (or shadow schema), validate, then swap, so dashboards don't show half-old/half-new data.
+4. Run in chunks (by month) with limited parallelism to control cost and warehouse load; Airflow `catchup`/`airflow dags backfill`, or a loop over partitions.
+5. Monitor row counts and key metrics per partition; communicate the restatement to stakeholders and annotate dashboards.
+
+=== Orchestration with Airflow | M
+--- q
+What is a DAG in Airflow? Write a daily DAG: extract → transform → data-quality check → publish.
+--- lang
+python
+--- build
+? DAG definition
++ with DAG(\n    dag_id='daily_kpis',\n    schedule='0 3 * * *',\n    start_date=datetime(2024, 1, 1),\n    catchup=False,\n    default_args={'retries': 2, 'retry_delay': timedelta(minutes=10)},\n) as dag:
+- with DAG(\n    dag_id='daily_kpis',\n    schedule='0 3 * * *',\n    start_date=datetime.now(),\n) as dag: :: a dynamic start_date confuses the scheduler; use a fixed date
+>     extract = PythonOperator(task_id='extract', python_callable=extract_events)
+>     transform = PythonOperator(task_id='transform', python_callable=build_tables)
+>     check = PythonOperator(task_id='dq_check', python_callable=run_checks)
+>     publish = PythonOperator(task_id='publish', python_callable=swap_tables)
+? Dependencies
++     extract >> transform >> check >> publish
+-     extract >> [transform, check, publish] :: runs checks and publish in parallel with the transform
+-     publish >> check >> transform >> extract :: reversed order
+--- answer
+A **DAG** (directed acyclic graph) defines tasks and dependencies; the scheduler runs each DAG **run** for a logical date (`{{ ds }}`), which you pass into tasks to make them idempotent. Key ideas: retries, SLAs/alerts, `catchup` for backfills, sensors to wait for upstream data, pools to limit concurrency, and keeping heavy compute out of the Airflow worker (trigger Spark/dbt/warehouse instead). Alternatives: Dagster (asset-based), Prefect, Databricks Workflows.
+
+=== Data quality checks | M
+--- q
+What data quality checks would you put on a daily revenue pipeline?
+--- answer
+- **Schema**: expected columns/types; contract violations fail fast.
+- **Completeness**: row count vs trailing average (alert at ±30%), no missing partitions, null rate on keys = 0.
+- **Uniqueness**: primary key unique (`purchase_id`; `(player_id, date)` in player-day).
+- **Validity**: amounts ≥ 0, currency in an allowed set, dates not in the future, foreign keys exist in dims (referential integrity).
+- **Freshness**: max(event_ts) within N hours.
+- **Reconciliation**: revenue vs app-store / payment provider reports within a tolerance.
+- **Distribution/anomaly**: metric z-score vs history, sudden spikes per country/platform.
+
+Tools: dbt tests (`unique`, `not_null`, `relationships`, `accepted_values`), Great Expectations/Soda, Databricks DLT expectations. Decide per check: **block** the publish (critical) or **warn**.
+
+=== Schema evolution and data contracts | M
+--- q
+A studio adds and renames fields in their events without telling you. How do you prevent breakage?
+--- answer
+- **Data contract**: a versioned schema (JSON Schema / Avro / Protobuf) per event agreed with producers, with ownership and SLAs. CI validates SDK changes against it.
+- **Schema registry** (Kafka) enforcing compatibility (backward/forward).
+- Tolerant ingestion: land unknown fields in the raw JSON payload instead of dropping data; quarantine invalid events in a dead-letter table and alert.
+- Additive changes OK; renames/removals require a new version and a deprecation window.
+- Formats with evolution support: Avro, Parquet + Delta/Iceberg (`mergeSchema`).
+
+=== Partitioning and clustering | M
+--- q
+How would you partition a 5 TB events table in a warehouse/lake?
+--- answer
+- Partition by the column most queries filter on, typically **event date** (`event_date`), giving partition pruning and cheap overwrites for reprocessing.
+- Avoid over-partitioning (e.g. by player_id or by hour on small data) → too many small files/partitions.
+- Add **clustering / sort keys / Z-ordering** on secondary filter and join columns (`game_id`, `player_id`) so files within a partition can be skipped.
+- Target file sizes ~128MB–1GB; compact small files.
+- BigQuery: partition by date + cluster by game_id, player_id. Snowflake: micro-partitions automatic, add clustering key if pruning is poor. Delta: `PARTITIONED BY (event_date)` + `OPTIMIZE ZORDER BY (player_id)`.
+
+=== Delivery semantics: at-most, at-least, exactly once | H
+--- q
+Explain at-most-once, at-least-once and exactly-once processing. How do you get "effectively exactly once"?
+--- answer
+- **At-most-once**: no retries; data may be lost.
+- **At-least-once**: retry until acknowledged; duplicates possible. The default in most systems.
+- **Exactly-once**: each event affects the result once. Truly end-to-end it's hard; in practice you get **effectively-once** = at-least-once delivery + **idempotent / transactional sinks** (dedup on event_id, MERGE, Kafka transactions, Spark checkpoints + Delta's transactional writes).
+
+Example: purchase events must never double count revenue → unique transaction_id from the store receipt, MERGE into the fact table.
+
+@topic Spark & distributed processing
+
+=== Spark architecture | M
+--- q
+Explain Spark's driver, executors, jobs/stages/tasks, and lazy evaluation.
+--- answer
+- **Driver**: runs your program, builds the logical plan, optimizes it (Catalyst), schedules tasks.
+- **Executors**: JVM processes on worker nodes that run tasks and cache data.
+- **Transformations** (`select`, `filter`, `join`, `groupBy`) are **lazy**: they just build a plan. **Actions** (`count`, `collect`, `write`, `show`) trigger execution.
+- An action creates a **job**; jobs split into **stages** at shuffle boundaries; each stage has one **task per partition**.
+- **Narrow** transformations (filter, map) need no data movement; **wide** ones (groupBy, join, distinct, orderBy) need a **shuffle** across the network (expensive).
+
+Never `collect()` a big DataFrame to the driver; write it out instead.
+
+=== Data skew | H
+--- q
+A Spark join on `player_id` has one task running for an hour while the others finish in seconds. What's happening and how do you fix it?
+--- answer
+**Skew**: a few keys hold a huge share of rows (a bot account, NULL ids, a test player), so one partition gets most of the data.
+
+Fixes:
+- Inspect key distribution (`groupBy(key).count().orderBy(desc)`); filter junk keys (NULLs, test/bot ids) or handle them separately.
+- **Broadcast join** if the other side is small.
+- **Adaptive Query Execution** (`spark.sql.adaptive.enabled` + `skewJoin.enabled`) splits skewed partitions automatically (Spark 3+).
+- **Salting**: append a random suffix 0..N to the hot key on the big side, replicate the small side N times, join on (key, salt), then aggregate.
+- Two-stage aggregation: partial aggregation on salted keys, then final aggregation.
+
+=== repartition vs coalesce; the small files problem | M
+--- q
+What's the difference between `repartition` and `coalesce`? What is the small files problem?
+--- answer
+- `repartition(n)` / `repartition(col)`: full shuffle; can increase or decrease partitions and balances data evenly or by key.
+- `coalesce(n)`: merges partitions without a full shuffle; only decreases; can leave uneven partitions. Good before writing a small output.
+- **Small files problem**: thousands of tiny files (from streaming micro-batches or over-partitioning) make reads slow (per-file overhead, metadata). Fix: compaction (`OPTIMIZE` in Delta), fewer partitions, `maxRecordsPerFile`, auto-optimize, coarser partition columns.
+
+=== Cache / persist | E
+--- q
+When should you `cache()` a DataFrame in Spark?
+--- answer
+When the same DataFrame is reused by **multiple actions** (e.g. a cleaned table used for 5 different aggregations, or iterative ML). Caching stores it in executor memory (and/or disk with `persist(StorageLevel.MEMORY_AND_DISK)`). Don't cache everything: memory is limited and caching something used once just adds cost. `unpersist()` when done. Remember caching is lazy too; it materializes on the first action.
+
+=== Spark joins under the hood | H
+--- q
+What join strategies does Spark use?
+--- answer
+- **Broadcast hash join**: small side copied to all executors; no shuffle of the big side. Fastest when one side is small.
+- **Shuffle hash join**: both sides shuffled by key, hash table built per partition.
+- **Sort-merge join**: both sides shuffled and sorted by key, then merged. Default for large-large joins; scales well.
+- **Broadcast nested loop / cartesian**: for non-equi joins; avoid on big data.
+
+Help the optimizer: join on equality keys, filter and select columns before the join, keep statistics up to date, bucket tables on the join key if joined often.
+
+@topic Streaming & messaging
+
+=== Kafka basics | M
+--- q
+Explain Kafka topics, partitions, offsets and consumer groups.
+--- answer
+- **Topic**: named stream of events (e.g. `game_events`).
+- **Partition**: a topic is split into ordered, append-only logs; ordering is guaranteed **only within a partition**. Key choice (e.g. `player_id`) decides which partition an event goes to, so all events of one player stay ordered.
+- **Offset**: position of a message within a partition. Consumers commit offsets to track progress; you can replay by resetting offsets.
+- **Consumer group**: consumers sharing work; each partition is read by one consumer in the group. Max parallelism = number of partitions.
+- **Retention**: messages kept for a time/size regardless of consumption, so multiple independent consumers (warehouse loader, fraud detector) can read the same stream.
+
+=== Windowing in stream processing | M
+--- q
+Explain tumbling, sliding and session windows, and event time vs processing time.
+--- answer
+- **Tumbling**: fixed, non-overlapping (every 1 minute). E.g. purchases per minute.
+- **Sliding/hopping**: fixed size, overlapping (5-minute window every 1 minute). Moving averages.
+- **Session**: dynamic, closed after a gap of inactivity (30 minutes) — natural for gameplay sessions.
+- **Event time** = when it happened (on the device); **processing time** = when the system saw it. Use event time for correct metrics, with **watermarks** to bound lateness.
+
+=== Real-time leaderboard design | H
+--- q
+Design a real-time global leaderboard for a mobile game with millions of players.
+--- answer
+- **Write path**: game server validates the score (anti-cheat, server-authoritative), then `ZADD leaderboard:{season} score player_id` in **Redis sorted sets**. O(log n) updates.
+- **Reads**: top N with `ZREVRANGE 0 99 WITHSCORES`; a player's rank with `ZREVRANK`; "players around me" with a range around their rank. Cache the top-100 response for a few seconds.
+- **Scale**: shard by region/season/bracket (friends, league tiers) instead of one giant set; most players care about relative leagues anyway.
+- **Durability**: Redis persistence + replicas; also publish score events to Kafka → warehouse for history, analytics and recovery (rebuild Redis from the log).
+- **Ties**: encode tie-breaker in the score (score × 1e6 + (MAX_TS − ts)) so earlier achievers rank higher.
+- **Seasons/resets**: new key per season; archive old ones.
+
+I've built leaderboard and player-state services as backend REST APIs, so I can talk to the API layer (auth, rate limiting, idempotent score submission) as well.
+
+@topic Warehouses, dbt & lakehouse
+
+=== dbt fundamentals | M
+--- q
+What is dbt and what problems does it solve? Explain models, materializations, refs, tests and incremental models.
+--- answer
+dbt = SQL-first transformation framework for ELT (the "T").
+- **Model**: a `SELECT` in a `.sql` file; dbt wraps it in `CREATE TABLE/VIEW AS`.
+- **`{{ ref('stg_events') }}`**: references another model; dbt builds the dependency DAG and runs models in order.
+- **Materializations**: `view`, `table`, `incremental` (only process new rows), `ephemeral` (CTE inlined).
+- **Tests**: `unique`, `not_null`, `relationships`, `accepted_values`, custom SQL tests.
+- **Sources & freshness**, **snapshots** (SCD2), **docs + lineage**, Jinja macros, version control and CI.
+
+Incremental model sketch:
+~~~sql
+{{ config(materialized='incremental', unique_key='event_id') }}
+SELECT * FROM {{ ref('stg_events') }}
+{% if is_incremental() %}
+WHERE received_ts > (SELECT MAX(received_ts) - INTERVAL '3 days' FROM {{ this }})
+{% endif %}
+~~~
+
+=== Delta Lake / Databricks features | M
+--- q
+What does Delta Lake add on top of Parquet files?
+--- answer
+- **ACID transactions** via a transaction log (`_delta_log`), so concurrent readers/writers see consistent snapshots.
+- **MERGE / UPDATE / DELETE** on lake data (upserts, GDPR deletes).
+- **Schema enforcement and evolution** (`mergeSchema`).
+- **Time travel**: `SELECT * FROM t VERSION AS OF 12` / `TIMESTAMP AS OF`, for audits and rollbacks.
+- **OPTIMIZE + Z-ORDER** compaction and data skipping; `VACUUM` to remove old files.
+- Unified batch + streaming (a Delta table can be a stream source and sink).
+
+=== MERGE (upsert) statement | M
+--- q
+Upsert daily player stats from `stg_player_day` into `player_day` keyed on (player_id, dt).
+--- build
+? Target and source
++ MERGE INTO player_day AS t\nUSING stg_player_day AS s\n  ON t.player_id = s.player_id AND t.dt = s.dt
+- MERGE INTO player_day AS t\nUSING stg_player_day AS s\n  ON t.player_id = s.player_id :: without the date, today's row would overwrite every day for that player
+? Existing rows
++ WHEN MATCHED THEN UPDATE SET\n  sessions = s.sessions, minutes = s.minutes, revenue = s.revenue
+- WHEN MATCHED THEN UPDATE SET\n  sessions = t.sessions + s.sessions :: adding to existing values double-counts on every rerun (not idempotent)
+? New rows
++ WHEN NOT MATCHED THEN INSERT (player_id, dt, sessions, minutes, revenue)\n  VALUES (s.player_id, s.dt, s.sessions, s.minutes, s.revenue);
+- WHEN NOT MATCHED THEN DELETE; :: NOT MATCHED rows don't exist in the target; you insert them
+--- answer
+MERGE makes loads idempotent: rerunning with the same staging data gives the same table. The source must have unique keys, or MERGE fails / behaves unpredictably; dedup staging first.
+
+=== Warehouse cost control | M
+--- q
+Your BigQuery/Snowflake bill doubled. How do you investigate and reduce cost?
+--- answer
+- Find top spenders: query history by bytes scanned / credits, by user, dashboard and scheduled job.
+- **Scan less**: partition + cluster tables and make sure queries filter on partitions; avoid `SELECT *`; materialize heavy repeated logic into aggregate tables; incremental models instead of full rebuilds.
+- **Dashboards**: extract/cache results, reduce refresh frequency, pre-aggregate.
+- **Snowflake**: right-size warehouses, auto-suspend after 60s, separate warehouses per workload, resource monitors.
+- **BigQuery**: require partition filters, use reservations/slots for predictable spend, set per-user quotas.
+- Delete unused tables/old snapshots; set table expiration on scratch data.
+
+@topic System design & governance
+
+=== Design a daily KPI pipeline for a game | H
+--- q
+Design an end-to-end pipeline that produces daily KPIs (DAU, retention, ARPDAU, revenue by country) for executives by 8am.
+--- answer
+1. **Sources**: client SDK events → collector API → Kafka/Kinesis (or managed ingestion); app-store/payment receipts; ad network revenue APIs; backend DB via CDC.
+2. **Land raw** in object storage/bronze (append-only, partitioned by received_date).
+3. **Transform** (Spark or dbt in the warehouse): dedupe, type, timezone-normalize, sessionize → silver facts; build `agg_player_day`, then `agg_game_day` KPIs; reprocess a 3-day lookback for late events.
+4. **Orchestrate** with Airflow/Databricks Workflows: start after midnight UTC + ingestion lag; sensors wait for upstream partitions; retries; SLA alert at 7am.
+5. **Quality gates**: row-count anomaly, PK uniqueness, revenue reconciliation; block publish on failure, keep yesterday's table and annotate.
+6. **Serve**: publish to a gold schema → Tableau/Looker; semantic layer defines each KPI once (e.g. "DAU = distinct players with ≥1 session in UTC day").
+7. **Observability**: freshness dashboard, lineage, on-call runbook, cost monitoring.
+
+=== Monitoring and observability for pipelines | M
+--- q
+How do you know your pipelines are healthy?
+--- answer
+- **Freshness**: last successful partition per table vs SLA.
+- **Volume**: row counts and bytes per run vs history.
+- **Quality**: test pass rates, null/duplicate rates, distribution drift.
+- **Run metrics**: duration, retries, failures, cost per run.
+- **Lineage**: know which dashboards break when a table fails (dbt docs, Unity Catalog, OpenLineage).
+- **Alerting** routed to an owner with a runbook; avoid alert fatigue (severity levels).
+- Post-incident reviews, and data incident notes visible on affected dashboards.
+
+=== PII, privacy and GDPR deletes | M
+--- q
+How do you handle personal data and "right to be forgotten" requests in a data platform?
+--- answer
+- **Minimize**: collect only what you need; avoid raw emails/IPs in event payloads.
+- **Pseudonymize**: replace identifiers with hashed/tokenized ids; keep the mapping in a restricted vault table.
+- **Access control**: role-based permissions, column masking, row-level security; audit logs.
+- **Deletes**: maintain a deletion request table; run a job that deletes/anonymizes the user across all tables (MERGE/DELETE in Delta, then VACUUM to purge old files); deleting the mapping key can effectively anonymize history.
+- **Retention policies** per table; encryption at rest and in transit.
+
+=== REST APIs for data products | M
+--- q
+You need to expose player segments and LTV predictions to game servers. How would you design that service?
+--- answer
+- Batch scoring writes predictions to a table; a sync job loads the latest scores into a **low-latency store** (Redis/DynamoDB/Postgres) keyed by player_id.
+- REST endpoint `GET /v1/players/{player_id}/profile` returns segment, churn risk, predicted LTV, model version and scored_at. Authentication (API keys/OAuth), rate limiting, caching, pagination for bulk endpoints.
+- Version the API and the model; log requests to measure usage; fall back to defaults if the store is unavailable.
+- For real-time features (current session), compute in a streaming job or online feature store.
+
+This matches the Gamers Lab work: telemetry APIs and developer tooling feeding insights back to studios.

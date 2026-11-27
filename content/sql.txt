@@ -1,0 +1,1379 @@
+@section sql | SQL Coding | From core theory to window functions and product-analytics queries. Coding questions use pick-a-line build mode.
+
+@topic Fundamentals & theory
+
+=== What are the subsets of SQL? | E
+--- q
+Name the four (sometimes five) sub-languages of SQL and give two commands for each.
+--- answer
+- **DDL (Data Definition Language)**: defines schema. `CREATE`, `ALTER`, `DROP`, `TRUNCATE`, `RENAME`.
+- **DML (Data Manipulation Language)**: changes data. `INSERT`, `UPDATE`, `DELETE`, `MERGE`.
+- **DQL (Data Query Language)**: `SELECT` (often grouped under DML).
+- **DCL (Data Control Language)**: permissions. `GRANT`, `REVOKE`.
+- **TCL (Transaction Control Language)**: transactions. `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `BEGIN`.
+
+A good one-liner: "DDL shapes the container, DML changes what's inside, DCL decides who can touch it, TCL decides when changes become permanent."
+--- concepts
+- **Transaction**: a unit of work that either fully happens (`COMMIT`) or not at all (`ROLLBACK`).
+- DDL statements auto-commit in many engines (MySQL, Oracle), so they usually cannot be rolled back. Postgres is an exception: DDL is transactional.
+
+=== DELETE vs TRUNCATE vs DROP | E
+--- q
+What is the difference between `DELETE`, `TRUNCATE` and `DROP`?
+--- answer
+| | DELETE | TRUNCATE | DROP |
+|---|---|---|---|
+| Type | DML | DDL | DDL |
+| Removes | rows matching WHERE (or all) | all rows | the whole table (data + schema) |
+| WHERE allowed | yes | no | no |
+| Rollback | yes (logged row by row) | usually no (Postgres: yes inside a transaction) | usually no |
+| Speed | slower, row-level logging, fires triggers | fast, deallocates pages | fast |
+| Identity / auto-increment | kept | reset | gone |
+
+~~~sql
+DELETE FROM orders WHERE order_date < '2020-01-01';
+TRUNCATE TABLE staging_orders;
+DROP TABLE IF EXISTS tmp_orders;
+~~~
+--- concepts
+- Use `DELETE` for selective removal, `TRUNCATE` to empty a staging table between loads, `DROP` to remove the object.
+
+=== Primary key, foreign key, unique, and other constraints | E
+--- q
+What is a primary key? A foreign key? List the common constraints.
+--- answer
+- **Primary key**: column(s) that uniquely identify each row. Implies `UNIQUE` + `NOT NULL`. One per table. Chosen from the **candidate keys**.
+- **Foreign key**: column in a child table that references the primary key of a parent table. Enforces **referential integrity**: you can't insert an order for a customer that doesn't exist, and you can't delete a customer who still has orders (unless `ON DELETE CASCADE`).
+- **Constraints**: `NOT NULL`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY`, `CHECK (price >= 0)`, `DEFAULT`.
+
+~~~sql
+CREATE TABLE orders (
+    order_id    INT PRIMARY KEY,
+    customer_id INT NOT NULL REFERENCES customers(customer_id),
+    amount      NUMERIC(10,2) CHECK (amount >= 0),
+    status      VARCHAR(20) DEFAULT 'pending'
+);
+~~~
+--- concepts
+- **Data integrity** = accuracy + consistency of data, enforced by integrity constraints.
+- **Composite key**: a primary key made of several columns, e.g. `(user_id, date)` in a daily table.
+- **Surrogate key** (auto-generated id) vs **natural key** (business identifier like email).
+
+=== Normalization vs denormalization | M
+--- q
+What is normalization? What are 1NF, 2NF, 3NF? When would you denormalize?
+--- answer
+**Normalization** organizes tables to remove redundancy and update anomalies.
+- **1NF**: atomic values, no repeating groups (no comma-separated lists in a cell).
+- **2NF**: 1NF + every non-key column depends on the **whole** primary key (no partial dependency on part of a composite key).
+- **3NF**: 2NF + no **transitive** dependency (non-key columns depend only on the key, not on other non-key columns). "The key, the whole key, and nothing but the key."
+
+Advantages: less duplication, consistent updates, smaller storage, easier integrity.
+
+**Denormalization** deliberately adds redundancy (pre-joined, wide tables) to speed up reads. Typical in analytics: star schemas, wide fact tables, dashboards where joins are expensive. Trade-off: faster reads, more storage, harder to keep consistent.
+
+Rule of thumb: OLTP (app databases) → normalized; OLAP (warehouse/reporting) → denormalized.
+
+=== Clustered vs non-clustered index | M
+--- q
+What is an index? What is the difference between a clustered and non-clustered index? When shouldn't you add one?
+--- answer
+An **index** is a separate data structure (usually a B-tree) that lets the engine find rows without scanning the whole table, like a book's index.
+
+- **Clustered index**: determines the **physical order** of rows on disk. Only **one** per table (often the primary key). Very fast for range scans on that key.
+- **Non-clustered index**: separate structure holding the key + a pointer to the row. Many per table. Requires a lookup back to the row unless it's a **covering index**.
+- **Unique index**: also blocks duplicate values.
+
+Costs: indexes slow `INSERT/UPDATE/DELETE` (each index must be maintained) and use storage. Avoid them on tiny tables, low-cardinality columns (e.g. boolean), and write-heavy tables that are rarely queried.
+--- concepts
+- **Composite index** `(a, b)` helps filters on `a` or on `a AND b`, but not on `b` alone (left-most prefix rule).
+- Wrapping an indexed column in a function (`WHERE YEAR(created_at) = 2024`) usually prevents index use. Prefer a range: `created_at >= '2024-01-01' AND created_at < '2025-01-01'`.
+- Columnar warehouses (BigQuery, Snowflake, Redshift) rely on partitioning/clustering/sort keys instead of B-tree indexes.
+
+=== Logical order of execution | M
+--- q
+In what order does SQL logically evaluate the clauses of a `SELECT`? Why can't you use a column alias in `WHERE`?
+--- answer
+Logical order:
+1. `FROM` / `JOIN` (build the row set)
+2. `WHERE` (filter rows)
+3. `GROUP BY`
+4. `HAVING` (filter groups)
+5. `SELECT` (compute expressions, aliases, **window functions**)
+6. `DISTINCT`
+7. `ORDER BY`
+8. `LIMIT` / `OFFSET`
+
+Aliases are created in step 5, so `WHERE` (step 2) cannot see them. `ORDER BY` (step 7) can. Window functions are also computed in step 5, which is why you can't filter on them in `WHERE`; wrap them in a subquery/CTE or use `QUALIFY` (Snowflake, BigQuery, Databricks).
+--- concepts
+- Postgres and MySQL allow aliases in `GROUP BY` as a convenience, but don't rely on it in interviews.
+- `GROUP BY 1, 2` refers to the 1st and 2nd columns of the SELECT list.
+
+=== WHERE vs HAVING | E
+--- q
+What is the difference between `WHERE` and `HAVING`? Give an example that needs both.
+--- answer
+- `WHERE` filters **rows before** grouping; can't use aggregates.
+- `HAVING` filters **groups after** aggregation; can use aggregates.
+
+~~~sql
+-- customers in the US with more than 5 orders in 2024
+SELECT customer_id, COUNT(*) AS n_orders
+FROM orders
+WHERE country = 'US'
+  AND order_date >= '2024-01-01' AND order_date < '2025-01-01'
+GROUP BY customer_id
+HAVING COUNT(*) > 5;
+~~~
+Push as much filtering into `WHERE` as possible: fewer rows reach the (expensive) aggregation.
+
+=== UNION vs UNION ALL, INTERSECT, EXCEPT | E
+--- q
+Explain the set operators. Which one is faster, `UNION` or `UNION ALL`?
+--- answer
+- `UNION`: stacks results and **removes duplicates** (needs a sort/hash step).
+- `UNION ALL`: stacks results and **keeps duplicates**. Faster. Use it unless you need dedup.
+- `INTERSECT`: rows present in both queries.
+- `EXCEPT` (Oracle: `MINUS`): rows in the first query but not the second.
+
+Rules: same number of columns, compatible types, column names come from the first query.
+~~~sql
+SELECT user_id FROM iphone_logins
+INTERSECT
+SELECT user_id FROM web_logins;   -- users on both platforms
+~~~
+
+=== NULL handling | M
+--- q
+What does `NULL = NULL` return? How do `COUNT(*)`, `COUNT(col)`, `AVG(col)` treat NULLs? What does `NOT IN` do when the subquery contains a NULL?
+--- answer
+- `NULL = NULL` is **UNKNOWN** (not TRUE), so rows are filtered out. Use `IS NULL` / `IS NOT NULL` / `IS DISTINCT FROM`.
+- `COUNT(*)` counts rows; `COUNT(col)` counts **non-null** values; `SUM/AVG/MIN/MAX` ignore NULLs. So `AVG(col)` averages only non-null values, which can differ from `SUM(col) / COUNT(*)`.
+- `x NOT IN (1, 2, NULL)` is never TRUE → returns **no rows**. Use `NOT EXISTS` or a `LEFT JOIN ... WHERE right.key IS NULL` instead.
+- `COALESCE(a, b, 0)` returns the first non-null; `NULLIF(a, 0)` returns NULL if a = 0 (great for safe division: `x / NULLIF(y, 0)`).
+
+=== Aggregate vs scalar functions | E
+--- q
+What is the difference between aggregate and scalar functions? Give examples.
+--- answer
+- **Aggregate** functions take many rows and return one value per group: `COUNT`, `SUM`, `AVG`, `MIN`, `MAX`, `VARIANCE`, `STDDEV`, `STRING_AGG`, `ARRAY_AGG`.
+- **Scalar** functions return one value per input row: `UPPER`, `LOWER`, `ROUND`, `COALESCE`, `DATE_TRUNC`, `LENGTH`, `NOW()`.
+- **Window** (analytic) functions look at many rows but return a value **per row**: `ROW_NUMBER() OVER (...)`, `SUM(x) OVER (...)`.
+
+=== CHAR vs VARCHAR, data types | E
+--- q
+What is the difference between `CHAR` and `VARCHAR`? Why does integer division matter?
+--- answer
+- `CHAR(n)`: fixed length, padded with spaces. Good for fixed codes (country 'US', currency 'USD').
+- `VARCHAR(n)` (Oracle `VARCHAR2`): variable length up to n. Uses only what's needed.
+- **Integer division**: in Postgres/SQL Server `5 / 2 = 2`. Ratios need a cast: `5 * 1.0 / 2`, `5::FLOAT / 2`, or `CAST(5 AS DECIMAL) / 2`. This is the most common bug in rate questions.
+
+=== ACID and transactions | M
+--- q
+What does ACID mean?
+--- answer
+- **Atomicity**: all statements in a transaction succeed or none do.
+- **Consistency**: a transaction moves the DB from one valid state to another (constraints hold).
+- **Isolation**: concurrent transactions don't see each other's partial work (isolation levels: read uncommitted → read committed → repeatable read → serializable).
+- **Durability**: once committed, data survives crashes (write-ahead log).
+
+~~~sql
+BEGIN;
+UPDATE wallets SET coins = coins - 100 WHERE player_id = 1;
+UPDATE wallets SET coins = coins + 100 WHERE player_id = 2;
+COMMIT;   -- or ROLLBACK if anything failed
+~~~
+Game-economy angle: a currency transfer must be atomic, or coins get created or destroyed.
+
+@topic Filtering & basics
+
+=== Drafts that mention "optimism" | E
+--- q
+Find all files whose name starts with "draft" and whose contents contain the word "optimism", regardless of case.
+--- schema
+google_file_store: filename (varchar) | contents (text)
+--- hint
+You need pattern matching on both columns, and it should ignore case.
+--- build
+? Select the columns
++ SELECT *
+- SELECT DISTINCT * :: harmless but unnecessary; nothing here creates duplicates
+- SELECT COUNT(*) :: the question asks for the files, not how many
+> FROM google_file_store
+? Filter on the file name
++ WHERE filename ILIKE 'draft%'
+- WHERE filename = 'draft%' :: = compares literally; % is only a wildcard with LIKE/ILIKE
+- WHERE filename LIKE '%draft' :: this matches names ending in "draft", not starting with it
+- HAVING filename ILIKE 'draft%' :: HAVING filters groups after GROUP BY; use WHERE for row filters
+? Filter on the contents
++   AND contents ILIKE '%optimism%'
+-   OR contents ILIKE '%optimism%' :: OR returns every draft plus every file mentioning optimism
+-   AND contents LIKE 'optimism' :: no wildcards → exact match of the whole text; also case-sensitive
+--- answer
+`LIKE` is case-sensitive in Postgres; `ILIKE` is not. Portable alternative: `LOWER(contents) LIKE '%optimism%'`. To match the whole word only, use a regex: `contents ~* '\moptimism\M'`.
+--- concepts
+- `%` matches zero or more characters; `_` matches exactly one character.
+- `ILIKE` is Postgres/Snowflake/Databricks. MySQL `LIKE` is case-insensitive by default (collation-dependent).
+- Leading wildcards (`'%x'`) can't use a B-tree index.
+
+=== Third highest salary | M
+--- q
+Return the third highest **distinct** salary from `employee`. Return NULL if it doesn't exist.
+--- schema
+employee: id | name | department | salary
+--- hint
+Think about ties: two people earning the top salary should not push the 3rd-highest salary down. Deduplicate first.
+--- build
+? Start an outer query so you can return NULL when nothing exists
++ SELECT (
+- SELECT TOP 1 salary FROM ( :: TOP is SQL Server syntax and returns no row (not NULL) when missing
+- SELECT MAX(salary) FROM ( :: MAX of the whole table is the 1st highest, not the 3rd
+? Get distinct salaries in descending order
++     SELECT DISTINCT salary
+-     SELECT salary :: without DISTINCT, ties count twice and you may return the 2nd-highest value again
+-     SELECT DISTINCT salary, name :: DISTINCT on (salary, name) keeps tied salaries as separate rows
+> FROM employee
+? Order and skip the first two
++     ORDER BY salary DESC\n    LIMIT 1 OFFSET 2
+-     ORDER BY salary ASC\n    LIMIT 1 OFFSET 2 :: ascending gives the 3rd LOWEST salary
+-     ORDER BY salary DESC\n    LIMIT 3 :: returns three rows, not the third one
+> ) AS third_highest_salary;
+--- answer
+The scalar subquery returns NULL when there is no 3rd row. Window-function version:
+~~~sql
+SELECT DISTINCT salary
+FROM (SELECT salary, DENSE_RANK() OVER (ORDER BY salary DESC) AS rnk FROM employee) t
+WHERE rnk = 3;
+~~~
+`DENSE_RANK` is the right ranking for "Nth highest distinct value" because ties share a rank and no gaps appear. SQL Server style from the reference deck: `SELECT TOP 1 salary FROM (SELECT TOP 3 salary FROM employee_table ORDER BY salary DESC) emp ORDER BY salary ASC` (works only when salaries are distinct).
+--- concepts
+- `LIMIT n OFFSET k` (Postgres/MySQL), `TOP n` (SQL Server), `FETCH FIRST n ROWS ONLY` (ANSI/Oracle).
+- A **scalar subquery** returns one value; it yields NULL when empty.
+
+=== BETWEEN vs IN, and date ranges | E
+--- q
+Get all orders placed in Q1 2024 by customers 8, 15 or 25. `order_ts` is a timestamp.
+--- schema
+orders: order_id | customer_id | order_ts (timestamp) | amount
+--- build
+> SELECT *
+> FROM orders
+? Filter the customers
++ WHERE customer_id IN (8, 15, 25)
+- WHERE customer_id BETWEEN 8 AND 25 :: BETWEEN is a range; it would include 9..24 as well
+- WHERE customer_id = (8, 15, 25) :: = compares to a single value; use IN for a list
+? Filter Q1 2024 safely for a timestamp column
++   AND order_ts >= '2024-01-01' AND order_ts < '2024-04-01'
+-   AND order_ts BETWEEN '2024-01-01' AND '2024-03-31' :: BETWEEN is inclusive and '2024-03-31' means midnight, so orders later on Mar 31 are lost
+-   AND EXTRACT(QUARTER FROM order_ts) = 1 :: matches Q1 of every year, and the function blocks index use
+--- answer
+`BETWEEN a AND b` is inclusive on both ends (`>= a AND <= b`). For timestamps, a half-open range `>= start AND < next_start` is the safe pattern. `IN` checks membership in a list or subquery.
+
+=== Distinct users and top N | E
+--- q
+List the 5 countries with the most distinct active users.
+--- schema
+fb_active_users: user_id | name | status ('open','closed') | country
+--- build
+? Select the grouping column and the metric
++ SELECT country, COUNT(DISTINCT user_id) AS n_users
+- SELECT country, COUNT(user_id) AS n_users :: counts rows; a user with several rows is counted many times
+- SELECT DISTINCT country, user_id :: lists pairs; there's no count per country
+> FROM fb_active_users
+? Keep only active users
++ WHERE status = 'open'
+- HAVING status = 'open' :: status is a row attribute, filter it in WHERE before grouping
+- WHERE status = open :: unquoted, open is read as a column name
+> GROUP BY country
+? Rank and keep 5
++ ORDER BY n_users DESC\nLIMIT 5;
+- ORDER BY n_users\nLIMIT 5; :: ascending order returns the 5 smallest countries
+- LIMIT 5\nORDER BY n_users DESC; :: ORDER BY must come before LIMIT
+--- answer
+If ties at 5th place matter, use `DENSE_RANK() OVER (ORDER BY COUNT(DISTINCT user_id) DESC) <= 5` in a subquery instead of `LIMIT`.
+
+@topic Aggregation & GROUP BY
+
+=== Employee project budgets | M
+--- q
+Find the top 5 projects by budget per employee (budget / number of employees). Exclude projects with 0 employees. Output project title and the ratio, highest first.
+--- schema
+ms_projects: id | title | budget
+ms_emp_projects: emp_id | project_id
+--- hint
+An INNER JOIN automatically drops projects with no employees.
+--- build
+? Columns
++ SELECT p.title AS project,\n       p.budget * 1.0 / COUNT(e.emp_id) AS budget_emp_ratio
+- SELECT p.title AS project,\n       p.budget / COUNT(*) AS budget_emp_ratio :: integer division truncates (e.g. 7/2 = 3) in Postgres/SQL Server
+- SELECT p.title AS project,\n       SUM(p.budget) / COUNT(e.emp_id) AS budget_emp_ratio :: SUM(budget) repeats the budget once per employee row; you'd get the budget back, not the ratio
+> FROM ms_projects p
+? Join
++ INNER JOIN ms_emp_projects e ON p.id = e.project_id
+- LEFT JOIN ms_emp_projects e ON p.id = e.project_id :: keeps 0-employee projects → division by zero
+- INNER JOIN ms_emp_projects e ON p.id = e.emp_id :: wrong key: project id must match project_id
+? Group
++ GROUP BY p.title, p.budget
+- GROUP BY p.title :: budget is used unaggregated in SELECT, so it must be grouped too (most engines)
+- GROUP BY e.emp_id :: one row per employee, not per project
+? Sort and limit
++ ORDER BY budget_emp_ratio DESC\nLIMIT 5;
+- ORDER BY 1 DESC\nLIMIT 5; :: column 1 is the title; that sorts alphabetically
+--- answer
+Every non-aggregated column in `SELECT` must appear in `GROUP BY`. `GROUP BY 1, 2` (positional) is a shortcut used in the reference deck.
+--- concepts
+- **INNER JOIN** keeps only matches, so it doubles as a filter.
+- Multiply by `1.0` (or cast) before dividing integers.
+
+=== Download facts: non-paying beat paying | H
+--- q
+For each date, total downloads by paying and non-paying users. Keep only dates where non-paying downloads exceed paying downloads. Sort by date.
+--- schema
+ms_user_dimension: user_id | acc_id
+ms_acc_dimension: acc_id | paying_customer ('yes'/'no')
+ms_download_facts: date | user_id | downloads
+--- build
+> SELECT f.date,
+? Non-paying downloads (conditional aggregation)
++        SUM(CASE WHEN a.paying_customer = 'no' THEN f.downloads ELSE 0 END) AS non_paying,
+-        COUNT(CASE WHEN a.paying_customer = 'no' THEN f.downloads END) AS non_paying, :: COUNT counts rows, not the number of downloads
+-        SUM(f.downloads) WHERE a.paying_customer = 'no' AS non_paying, :: WHERE can't be attached to an aggregate like this
+> SUM(CASE WHEN a.paying_customer = 'yes' THEN f.downloads ELSE 0 END) AS paying
+> FROM ms_download_facts f
+? Join through the user dimension to the account dimension
++ JOIN ms_user_dimension u ON f.user_id = u.user_id\nJOIN ms_acc_dimension a ON u.acc_id = a.acc_id
+- JOIN ms_acc_dimension a ON f.user_id = a.acc_id :: user_id and acc_id are different keys; go through the user dimension
+> GROUP BY f.date
+? Keep only the right dates
++ HAVING SUM(CASE WHEN a.paying_customer = 'no' THEN f.downloads ELSE 0 END)\n     > SUM(CASE WHEN a.paying_customer = 'yes' THEN f.downloads ELSE 0 END)
+- WHERE non_paying > paying :: WHERE runs before grouping and can't see SELECT aliases
+- HAVING non_paying > paying :: works in some engines (MySQL), but not standard; repeat the expressions
+> ORDER BY f.date;
+--- answer
+This is the fact/dimension pattern: facts (downloads) join to dimensions (user → account) to get attributes. Conditional aggregation `SUM(CASE ...)` pivots categories into columns in one pass.
+--- concepts
+- **Conditional aggregation**: `SUM(CASE WHEN cond THEN x ELSE 0 END)`; Postgres also supports `SUM(x) FILTER (WHERE cond)`.
+- **HAVING** filters on aggregates.
+
+=== Min / avg / max price per review bucket | M
+--- q
+Bucket rentals by number of reviews (0: NO, 1–5: FEW, 6–15: SOME, 16–40: MANY, >40: A LOT) and return min, avg and max price per bucket.
+--- schema
+airbnb_search_details: id | price | number_of_reviews | room_type | ...
+--- build
+> WITH reviews AS (
+? Build the bucket with CASE
++     SELECT CASE WHEN number_of_reviews = 0 THEN 'NO'\n                WHEN number_of_reviews BETWEEN 1 AND 5 THEN 'FEW'\n                WHEN number_of_reviews BETWEEN 6 AND 15 THEN 'SOME'\n                WHEN number_of_reviews BETWEEN 16 AND 40 THEN 'MANY'\n                ELSE 'A LOT' END AS reviews_qualification,
+-     SELECT CASE WHEN number_of_reviews > 0 THEN 'FEW'\n                WHEN number_of_reviews > 5 THEN 'SOME'\n                ELSE 'NO' END AS reviews_qualification, :: CASE stops at the first true branch, so everything >0 becomes FEW
+-     SELECT IF(number_of_reviews = 0, 'NO', 'A LOT') AS reviews_qualification, :: only two buckets, and IF() is MySQL-only
+>            price
+> FROM airbnb_search_details
+> )
+> SELECT reviews_qualification,
+? Aggregates
++        MIN(price) AS min_price, AVG(price) AS avg_price, MAX(price) AS max_price
+-        MIN(price) OVER () AS min_price, AVG(price) OVER () AS avg_price, MAX(price) OVER () AS max_price :: window functions over the whole table return the global values on every row
+> FROM reviews
+> GROUP BY reviews_qualification;
+--- answer
+CASE evaluates branches top to bottom and returns the first match, so order matters. A CTE (`WITH`) keeps the bucketing readable; you could also `GROUP BY 1` directly on the CASE expression.
+--- concepts
+- **CASE WHEN**: SQL's if/else. Categorization in SQL ≈ `np.select`, `pd.cut` or a mapping/merge in pandas.
+- **CTE**: a named subquery, defined with `WITH name AS (...)`.
+
+@topic CASE WHEN & conditional metrics
+
+=== Friend acceptance rate per day | M
+--- q
+For each day, what percent of friend-request actions were 'accepted'?
+--- schema
+friend_requests: ds (date) | sender | receiver | action ('sent','accepted','rejected')
+--- build
+> SELECT ds,
+? Numerator: count accepted rows only
++        COUNT(CASE WHEN action = 'accepted' THEN 1 END) * 100.0
+-        COUNT(CASE WHEN action = 'accepted' THEN 1 ELSE 0 END) * 100.0 :: COUNT counts 0 as a value too, so this counts every row
+-        SUM(action = 'accepted') * 100 :: integer math, and boolean SUM is not portable
+? Denominator
++          / COUNT(action) AS perc_acceptance
+-          / COUNT(DISTINCT ds) AS perc_acceptance :: that is the number of days (1), not actions
+> FROM friend_requests
+? Grouping
++ GROUP BY ds;
+- GROUP BY ds, action; :: one row per action type → the share is always 100% or 0%
+--- answer
+`COUNT` ignores NULLs, so `COUNT(CASE WHEN cond THEN 1 END)` counts only matching rows (missing ELSE = NULL). Multiply by `100.0` (or `1.00`) before dividing to avoid integer division. Wrap in `ROUND(..., 2)` for presentation.
+
+A stricter definition joins 'sent' to 'accepted' on (sender, receiver) so the rate is accepted / sent (see the Acceptance rate by date question).
+
+=== Share of active US users | M
+--- q
+Return the share of US users whose status is 'open'.
+--- schema
+fb_active_users: user_id | name | status | country
+--- build
+? Ratio in one pass
++ SELECT COUNT(CASE WHEN status = 'open' THEN user_id END)::FLOAT / COUNT(*) AS share_active
+- SELECT COUNT(status = 'open') / COUNT(*) AS share_active :: COUNT of a boolean counts TRUE and FALSE (both non-null) → always 1, plus integer division
+- SELECT AVG(status = 'open') AS share_active :: AVG on boolean works in MySQL only
+> FROM fb_active_users
+? Filter
++ WHERE country = 'USA';
+- GROUP BY country = 'USA'; :: groups into two rows (US vs non-US) instead of filtering
+--- answer
+`::FLOAT` is Postgres cast shorthand (same as `CAST(x AS FLOAT)`). Equivalent trick: `AVG(CASE WHEN status = 'open' THEN 1.0 ELSE 0 END)`; the mean of a 0/1 flag is a proportion.
+
+=== SMS confirmations pivoted by carrier | M
+--- q
+For 2020-08-07, count phone numbers sent a confirmation SMS, one row per country with one column per carrier (at&t, sprint, rogers).
+--- schema
+fb_sms_sends: ds | country | carrier | phone_number | type ('confirmation','message','friend_request')
+--- build
+> SELECT country,
+? Pivot carriers into columns
++        COUNT(CASE WHEN carrier = 'at&t' THEN phone_number END) AS att,\n       COUNT(CASE WHEN carrier = 'sprint' THEN phone_number END) AS sprint,\n       COUNT(CASE WHEN carrier = 'rogers' THEN phone_number END) AS rogers
+-        carrier, COUNT(phone_number) AS n :: gives a long table (one row per carrier), not a pivot
+> FROM fb_sms_sends
+> WHERE ds = '2020-08-07'
+>   AND type = 'confirmation'
+? Group
++ GROUP BY country
+- GROUP BY country, carrier :: splits each country into one row per carrier, so the pivot columns are mostly zeros
+> ORDER BY country;
+--- answer
+This "pivot with CASE" pattern turns a long table into wide columns. If the same number can receive multiple SMS, use `COUNT(DISTINCT CASE ... END)`.
+
+=== Search results in the top 3 | E
+--- q
+What percentage of search results were in the top 3 positions?
+--- schema
+fb_search_results: query | result_id | position | notes
+--- build
+? Turn the condition into a 0/1 flag and average it
++ SELECT AVG(CASE WHEN position <= 3 THEN 1.0 ELSE 0 END) * 100 AS top_3_percentage
+- SELECT COUNT(position <= 3) * 100.0 / COUNT(*) AS top_3_percentage :: COUNT of a boolean counts FALSE too
+- SELECT SUM(CASE WHEN position <= 3 THEN 1 ELSE 0 END) / COUNT(*) * 100 AS top_3_percentage :: integer division gives 0 before multiplying by 100
+> FROM fb_search_results;
+--- answer
+Average of an indicator = share. Alternative from the deck: a CTE that flags `top3` with CASE, then `SUM(top3)::FLOAT / COUNT(top3) * 100`.
+
+@topic JOINs
+
+=== Users on both iPhone and web the same day | M
+--- q
+Count unique users per day who logged in from both iPhone and web. Logs are in separate tables.
+--- schema
+iphone: ts | userid | iphone_sessionid
+web: ts | userid | web_sessionid
+--- hint
+Match on user AND day. Count distinct users, since one person may have many sessions.
+--- build
+? Day bucket and metric
++ SELECT DATE_TRUNC('day', i.ts) AS day,\n       COUNT(DISTINCT i.userid) AS num_users
+- SELECT i.ts AS day,\n       COUNT(DISTINCT i.userid) AS num_users :: raw timestamps → one group per login moment, not per day
+- SELECT DATE_TRUNC('day', i.ts) AS day,\n       COUNT(i.userid) AS num_users :: the join multiplies sessions (iPhone × web), so users are over-counted
+> FROM iphone i
+? Join condition
++ JOIN web w\n  ON i.userid = w.userid\n AND DATE_TRUNC('day', i.ts) = DATE_TRUNC('day', w.ts)
+- JOIN web w\n  ON i.userid = w.userid :: user matched on any day: Monday iPhone + Friday web would count
+- LEFT JOIN web w\n  ON i.userid = w.userid\n AND DATE_TRUNC('day', i.ts) = DATE_TRUNC('day', w.ts) :: keeps iPhone-only users
+> GROUP BY 1;
+--- answer
+Joins on raw session tables explode rows (3 iPhone × 4 web sessions = 12 rows), which is why `COUNT(DISTINCT)` is required. More scalable: deduplicate each side to (user, day) first, then join or `INTERSECT`:
+~~~sql
+SELECT day, COUNT(*) AS num_users FROM (
+  SELECT DISTINCT userid, DATE_TRUNC('day', ts) AS day FROM iphone
+  INTERSECT
+  SELECT DISTINCT userid, DATE_TRUNC('day', ts) AS day FROM web
+) t GROUP BY day;
+~~~
+--- concepts
+- `DATE_TRUNC('day'|'week'|'month', ts)` floors a timestamp.
+- **Join fan-out**: one-to-many joins duplicate rows on the "one" side.
+
+=== Types of joins | E
+--- q
+Explain INNER, LEFT, RIGHT, FULL OUTER, CROSS and SELF joins. What does each return for unmatched rows?
+--- answer
+- **INNER JOIN**: only rows with a match in both tables.
+- **LEFT JOIN**: all left rows; right columns are NULL when there's no match.
+- **RIGHT JOIN**: mirror of LEFT (rarely used; swap the tables instead).
+- **FULL OUTER JOIN**: all rows from both; NULLs where either side is missing.
+- **CROSS JOIN**: Cartesian product (every left row × every right row). Useful for date spines and "attach a scalar to every row".
+- **SELF JOIN**: a table joined to itself with aliases (hierarchies, comparing rows, consecutive periods).
+
+Gotcha: a filter on the right table in `WHERE` turns a LEFT JOIN into an INNER JOIN. Put it in the `ON` clause instead.
+~~~sql
+-- keeps customers without 2024 orders
+SELECT c.id, COUNT(o.id)
+FROM customers c
+LEFT JOIN orders o ON o.cust_id = c.id AND o.order_date >= '2024-01-01'
+GROUP BY c.id;
+~~~
+
+=== Workers who are also managers | E
+--- q
+Print details of workers who hold the title 'Manager'.
+--- schema
+worker: worker_id | first_name | last_name | salary | department
+title: worker_ref_id | worker_title | affected_from
+--- build
+> SELECT w.*
+> FROM worker AS w
+? Join to the title table
++ JOIN title AS t ON w.worker_id = t.worker_ref_id
+- JOIN title AS t ON w.worker_id = t.worker_title :: joins an id to a text title
+- CROSS JOIN title AS t :: pairs every worker with every title
+? Filter
++ WHERE t.worker_title = 'Manager';
+- WHERE t.worker_title LIKE 'Manager'; :: works, but LIKE without wildcards is just a slower '='
+- HAVING t.worker_title = 'Manager'; :: HAVING is for aggregates after GROUP BY
+--- answer
+If a worker had several title rows over time (`affected_from`), you might need the latest title per worker (ROW_NUMBER) or `SELECT DISTINCT w.*`.
+
+=== Employees with the same salary | M
+--- q
+List pairs of different employees who earn the same salary.
+--- schema
+worker: worker_id | first_name | salary
+--- build
+> SELECT w1.first_name, w2.first_name, w1.salary
+> FROM worker AS w1
+? Self join
++ JOIN worker AS w2\n  ON w1.salary = w2.salary\n AND w1.worker_id < w2.worker_id
+- JOIN worker AS w2\n  ON w1.salary = w2.salary :: every worker matches themselves
+- JOIN worker AS w2\n  ON w1.salary = w2.salary\n AND w1.worker_id != w2.worker_id :: correct rows but each pair appears twice (A,B) and (B,A)
+--- answer
+`!=` (as in the reference deck) removes self-matches; `<` also removes mirrored duplicates. To list employees (not pairs): `WHERE salary IN (SELECT salary FROM worker GROUP BY salary HAVING COUNT(*) > 1)`.
+
+=== SMS confirmation rate with LEFT JOIN | M
+--- q
+Calculate the percentage of SMS texts sent on 2020-08-04 that were confirmed. `fb_sms_sends` has bad rows with type 'confirmation' or 'friend_request' that must be excluded. Valid confirmations live in `fb_confirmers` and are only valid on the date sent.
+--- schema
+fb_sms_sends: ds | country | carrier | phone_number | type
+fb_confirmers: date | phone_number
+--- build
+? Ratio: matched / all sends
++ SELECT COUNT(b.phone_number) * 100.0 / COUNT(a.phone_number) AS percentage
+- SELECT COUNT(*) * 100.0 / COUNT(a.phone_number) AS percentage :: COUNT(*) counts unmatched rows too → always 100
+- SELECT COUNT(b.phone_number) / COUNT(a.phone_number) * 100 AS percentage :: integer division
+> FROM fb_sms_sends a
+? Join confirmations
++ LEFT JOIN fb_confirmers b\n  ON a.phone_number = b.phone_number\n AND a.ds = b.date
+- INNER JOIN fb_confirmers b\n  ON a.phone_number = b.phone_number\n AND a.ds = b.date :: drops unconfirmed sends from the denominator → 100%
+- LEFT JOIN fb_confirmers b\n  ON a.phone_number = b.phone_number :: a confirmation on another date would count
+? Filters
++ WHERE a.type NOT IN ('confirmation', 'friend_request')\n  AND a.ds = '2020-08-04';
+- WHERE a.type = 'confirmation'\n  AND a.ds = '2020-08-04'; :: these are exactly the bad rows
+--- answer
+LEFT JOIN keeps every send; `COUNT(b.col)` counts only the matched (confirmed) ones because unmatched rows are NULL. This is the standard conversion-rate pattern: base table on the left, outcome on the right.
+
+=== Customers who never ordered (anti-join) | E
+--- q
+Find customers with no orders.
+--- schema
+customers: id | first_name | city
+orders: id | cust_id | order_date | total_order_cost
+--- build
+> SELECT c.id, c.first_name
+> FROM customers c
+? Anti-join
++ LEFT JOIN orders o ON o.cust_id = c.id\nWHERE o.id IS NULL;
+- JOIN orders o ON o.cust_id = c.id\nWHERE o.id IS NULL; :: INNER JOIN only keeps matches, so o.id is never NULL
+- LEFT JOIN orders o ON o.cust_id = c.id\nWHERE o.id = NULL; :: = NULL is never true; use IS NULL
+--- answer
+Alternatives:
+~~~sql
+SELECT id FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.cust_id = c.id);
+SELECT id FROM customers EXCEPT SELECT cust_id FROM orders;
+~~~
+Avoid `NOT IN (SELECT cust_id FROM orders)` if `cust_id` can be NULL: the whole predicate becomes UNKNOWN and returns nothing.
+
+=== Year-over-year host growth with a self join | H
+--- q
+Estimate Airbnb growth per year using hosts registered: output year, hosts this year, hosts last year, and growth rate = (curr − prev) / prev × 100, rounded. Order by year.
+--- schema
+airbnb_search_details: id | host_since (date) | ...
+--- build
+> WITH registers AS (
+? Hosts per year
++     SELECT EXTRACT(YEAR FROM host_since) AS year, COUNT(id) AS num_hosts\n    FROM airbnb_search_details\n    WHERE host_since IS NOT NULL\n    GROUP BY 1
+-     SELECT host_since AS year, COUNT(id) AS num_hosts\n    FROM airbnb_search_details\n    GROUP BY 1 :: groups by exact date, not year
+> )
+> SELECT c.year,
+>        c.num_hosts AS num_hosts_curr,
+>        p.num_hosts AS num_hosts_prev,
+? Growth rate
++        ROUND((c.num_hosts - p.num_hosts) * 100.0 / p.num_hosts) AS growth_rate
+-        ROUND((c.num_hosts - p.num_hosts) / p.num_hosts * 100) AS growth_rate :: integer division → growth floors to 0 or -100
+-        ROUND((p.num_hosts - c.num_hosts) * 100.0 / c.num_hosts) AS growth_rate :: reversed: that's a decline relative to this year
+> FROM registers c
+? Match each year to the previous one
++ LEFT JOIN registers p ON p.year = c.year - 1
+- JOIN registers p ON p.year = c.year + 1 :: that's next year, not last year
+- JOIN registers p ON p.year = c.year - 1 :: inner join drops the first year (it has no previous year)
+> ORDER BY 1;
+--- answer
+Same thing with a window function (from the deck): `LAG(num_hosts, 1) OVER (ORDER BY year) AS prev_year_host`. LAG is simpler when years are consecutive; the self join is safer when years can be missing (LAG would compare to the last available year, not year − 1).
+--- concepts
+- `EXTRACT(YEAR FROM date)` / `DATE_PART('year', date)` return the year as a number.
+
+=== Popularity percentage (UNION + cross join) | H
+--- q
+Popularity % = number of friends a user has / total users on the platform × 100. Friendships are stored once per pair (user1, user2). Output each user and their popularity %, ordered by user.
+--- schema
+facebook_friends: user1 | user2
+--- hint
+Make the friendship table symmetric so each user appears in column 1 for all their friends. Total users = distinct values across both columns.
+--- build
+> WITH pairs AS (
+? Make friendships symmetric
++     SELECT user1, user2 FROM facebook_friends\n    UNION\n    SELECT user2 AS user1, user1 AS user2 FROM facebook_friends
+-     SELECT user1, user2 FROM facebook_friends :: user2 side is lost, so users who only appear in user2 have zero friends
+-     SELECT user1, user2 FROM facebook_friends\n    UNION ALL\n    SELECT user1, user2 FROM facebook_friends :: duplicates the same direction instead of flipping it
+> ),
+> total AS (
+>     SELECT COUNT(DISTINCT user1) AS all_users FROM pairs
+> )
+? Compute the ratio
++ SELECT p.user1,\n       COUNT(*) * 100.0 / MAX(t.all_users) AS popularity_percentage
+- SELECT p.user1,\n       COUNT(*) * 100.0 / t.all_users AS popularity_percentage :: t.all_users is not aggregated or grouped (fails in strict engines); wrap in MAX or add to GROUP BY
+> FROM pairs p
+? Attach the single total to every row
++ CROSS JOIN total t
+- JOIN total t ON p.user1 = t.all_users :: joins an id to a count
+> GROUP BY p.user1
+> ORDER BY p.user1;
+--- answer
+The deck writes `JOIN (...) tuu ON 1=1`, which is the same as a CROSS JOIN with a one-row table. `UNION` (not `UNION ALL`) dedups pairs that were stored in both directions.
+
+@topic Subqueries & CTEs
+
+=== Business with the most 'cool' votes (ties) | M
+--- q
+Find the business(es) and review text with the highest number of cool votes. Several reviews may tie.
+--- schema
+yelp_reviews: business_name | review_id | review_text | stars | cool | funny | useful
+--- build
+> SELECT business_name, review_text
+> FROM yelp_reviews
+? Keep every review tied for the max
++ WHERE cool = (SELECT MAX(cool) FROM yelp_reviews);
+- ORDER BY cool DESC\nLIMIT 1; :: returns only one row when there are ties
+- WHERE cool = MAX(cool); :: aggregates are not allowed in WHERE
+- GROUP BY business_name, review_text\nHAVING cool = MAX(cool); :: compares each group to its own max, which keeps every row
+--- answer
+The deck version joins to a one-row subquery: `INNER JOIN (SELECT MAX(cool) AS max_cool FROM yelp_reviews) mc ON yr.cool = mc.max_cool`. Same idea. Window version: `RANK() OVER (ORDER BY cool DESC) = 1`.
+
+=== Highest energy consumption across data centers | M
+--- q
+Three regional tables (EU, Asia, NA) hold (date, consumption). Find the date(s) with the highest total consumption.
+--- schema
+fb_eu_energy / fb_asia_energy / fb_na_energy: date | consumption
+--- build
+> WITH total_energy AS (
+? Stack the regions
++     SELECT * FROM fb_eu_energy\n    UNION ALL\n    SELECT * FROM fb_asia_energy\n    UNION ALL\n    SELECT * FROM fb_na_energy
+-     SELECT * FROM fb_eu_energy\n    UNION\n    SELECT * FROM fb_asia_energy\n    UNION\n    SELECT * FROM fb_na_energy :: UNION drops identical (date, consumption) rows from different regions
+-     SELECT * FROM fb_eu_energy\n    JOIN fb_asia_energy USING (date)\n    JOIN fb_na_energy USING (date) :: drops dates missing from any one region
+> ),
+> energy_by_date AS (
+>     SELECT date, SUM(consumption) AS total_energy
+>     FROM total_energy
+>     GROUP BY date
+> )
+> SELECT date, total_energy
+> FROM energy_by_date
+? Keep the max (with ties)
++ WHERE total_energy = (SELECT MAX(total_energy) FROM energy_by_date);
+- ORDER BY total_energy DESC LIMIT 1; :: misses tied dates
+--- answer
+Chained CTEs read top to bottom like a pipeline: stack → aggregate → filter to max. "Find multiple MAX answers" = compare to a MAX subquery, or use `RANK() = 1`.
+
+=== Favorite host nationality | M
+--- q
+For each guest, find the nationality of their favorite host (the host they gave their highest review score). Output guest id and nationality, without duplicates.
+--- schema
+airbnb_reviews: from_user | to_user | from_type ('guest','host') | to_type | review_score
+airbnb_hosts: host_id | nationality | gender | age
+--- build
+> WITH guest_max AS (
+? Max score per guest
++     SELECT from_user AS guest_id, MAX(review_score) AS max_score\n    FROM airbnb_reviews\n    WHERE from_type = 'guest'\n    GROUP BY from_user
+-     SELECT from_user AS guest_id, MAX(review_score) AS max_score\n    FROM airbnb_reviews\n    GROUP BY from_user :: includes reviews written by hosts
+> )
+? Output, deduplicated
++ SELECT DISTINCT g.guest_id, h.nationality
+- SELECT g.guest_id, h.nationality :: a guest with two top-scored hosts of the same nationality appears twice
+> FROM guest_max g
+? Bring back the review rows that hit the max
++ JOIN airbnb_reviews r\n  ON r.from_user = g.guest_id\n AND r.review_score = g.max_score\n AND r.from_type = 'guest'
+- JOIN airbnb_reviews r\n  ON r.from_user = g.guest_id :: keeps every review, not just the top-scored ones
+> JOIN airbnb_hosts h ON h.host_id = r.to_user
+> ORDER BY g.guest_id;
+--- answer
+Two ways to dedupe: `SELECT DISTINCT` or `GROUP BY guest_id, nationality` (the deck shows both). Pattern: aggregate to find the max, then join back to recover the row(s) that achieved it.
+
+=== Employees earning above their department average | M
+--- q
+Return employees whose salary is above their department's average.
+--- schema
+employee: id | first_name | department | salary
+--- build
+> SELECT e.first_name, e.department, e.salary
+> FROM employee e
+? Correlated subquery
++ WHERE e.salary > (SELECT AVG(salary) FROM employee x WHERE x.department = e.department);
+- WHERE e.salary > (SELECT AVG(salary) FROM employee); :: compares to the company average, not the department's
+- WHERE e.salary > AVG(e.salary) OVER (PARTITION BY e.department); :: window functions can't be used in WHERE
+--- answer
+A **correlated subquery** references the outer row (`e.department`) and runs per row logically. Window version (often faster):
+~~~sql
+SELECT * FROM (
+  SELECT e.*, AVG(salary) OVER (PARTITION BY department) AS dept_avg FROM employee e
+) t WHERE salary > dept_avg;
+~~~
+
+=== EXISTS vs IN vs JOIN | M
+--- q
+When would you use `EXISTS` instead of `IN` or a `JOIN`?
+--- answer
+- `IN (subquery)`: fine for small lists; dangerous with `NOT IN` when NULLs exist.
+- `EXISTS (correlated subquery)`: stops at the first match, never duplicates outer rows, NULL-safe. Best for "has at least one".
+- `JOIN`: when you need columns from the other table; but one-to-many joins duplicate rows, so you'd need DISTINCT.
+
+~~~sql
+-- players who made at least one purchase
+SELECT p.player_id FROM players p
+WHERE EXISTS (SELECT 1 FROM purchases x WHERE x.player_id = p.player_id);
+~~~
+Modern optimizers often produce the same plan for IN / EXISTS / semi-join, so pick the clearest one and know the NULL trap.
+
+@topic Set operations
+
+=== Messages per user from a pair table (UNION ALL) | M
+--- q
+Each row of `fb_messages` is a conversation between user1 and user2 with `msg_count`. List (date, user, msg_count) so each user appears with every conversation they took part in, ordered by date.
+--- schema
+fb_messages: id | date | user1 | user2 | msg_count
+--- build
+? Stack both sides of the pair
++ SELECT date, user1 AS user_name, msg_count FROM fb_messages\nUNION ALL\nSELECT date, user2 AS user_name, msg_count FROM fb_messages
+- SELECT date, user1 AS user_name, msg_count FROM fb_messages\nUNION\nSELECT date, user2 AS user_name, msg_count FROM fb_messages :: UNION deletes legit repeats (same user, date and count in two conversations)
+- SELECT date, user1, user2, msg_count FROM fb_messages :: each user is still split across two columns
+> ORDER BY date;
+--- answer
+Unpivoting (wide → long) with `UNION ALL` is a common trick for pair tables (friends, messages, matches). Wrap it in a CTE and `GROUP BY user_name` to get totals per user.
+
+=== Users on both platforms with INTERSECT / EXCEPT | E
+--- q
+Using `iphone(userid)` and `web(userid)`, return (a) users on both, (b) users only on iPhone.
+--- build
+? (a) Users on both
++ SELECT userid FROM iphone\nINTERSECT\nSELECT userid FROM web;
+- SELECT userid FROM iphone\nUNION\nSELECT userid FROM web; :: UNION returns users on either platform
+? (b) iPhone only
++ SELECT userid FROM iphone\nEXCEPT\nSELECT userid FROM web;
+- SELECT userid FROM web\nEXCEPT\nSELECT userid FROM iphone; :: reversed: that's web-only users
+--- answer
+`INTERSECT` and `EXCEPT` remove duplicates by default (like UNION). Oracle calls EXCEPT `MINUS`. MySQL only added them in 8.0.31; there, use `JOIN` / `LEFT JOIN ... IS NULL`.
+
+@topic Window functions
+
+=== ROW_NUMBER vs RANK vs DENSE_RANK | E
+--- q
+Given salaries 5000, 5000, 5000, 4000, 1000 ordered descending, what do `ROW_NUMBER`, `RANK` and `DENSE_RANK` return?
+--- answer
+| salary | ROW_NUMBER | RANK | DENSE_RANK |
+|---|---|---|---|
+| 5000 | 1 | 1 | 1 |
+| 5000 | 2 | 1 | 1 |
+| 5000 | 3 | 1 | 1 |
+| 4000 | 4 | 4 | 2 |
+| 1000 | 5 | 5 | 3 |
+
+- `ROW_NUMBER`: unique sequence; ties broken arbitrarily → use for dedup / "pick one".
+- `RANK`: ties share a rank, then **gaps**. "Top 3 people (with ties)."
+- `DENSE_RANK`: ties share a rank, **no gaps**. "Top 3 distinct values."
+--- concepts
+- Syntax: `func() OVER (PARTITION BY group_cols ORDER BY sort_cols)`.
+- PARTITION BY restarts the numbering per group; unlike GROUP BY, rows are not collapsed.
+
+=== Top 3 unique salaries per department | H
+--- q
+Find the top three distinct salaries in each department. Order by department, then salary descending.
+--- schema
+twitter_employee: id | first_name | department | salary
+--- build
+> SELECT department, salary
+> FROM (
+? Rank distinct salaries within department
++     SELECT department, salary,\n           DENSE_RANK() OVER (PARTITION BY department ORDER BY salary DESC) AS rnk
+-     SELECT department, salary,\n           ROW_NUMBER() OVER (PARTITION BY department ORDER BY salary DESC) AS rnk :: tied salaries take separate numbers, so the 3rd distinct salary may be lost
+-     SELECT department, salary,\n           DENSE_RANK() OVER (ORDER BY salary DESC) AS rnk :: without PARTITION BY you rank across the whole company
+>     FROM twitter_employee
+? Filter on the rank, then dedupe
++ ) t\nWHERE rnk <= 3\nGROUP BY department, salary
+- ) t\nWHERE rnk < 3\nGROUP BY department, salary :: keeps only the top 2
+-  WHERE rnk <= 3\n) t :: you can't reference the window alias in the same SELECT's WHERE
+> ORDER BY department, salary DESC;
+--- answer
+The deck dedupes first (`SELECT department, salary ... GROUP BY department, salary`) then applies `RANK()`; after deduping, RANK = DENSE_RANK. Here `DENSE_RANK` handles ties directly and `GROUP BY` removes duplicate rows. In Snowflake/BigQuery you can write `QUALIFY DENSE_RANK() OVER (...) <= 3`.
+
+=== Bottom 2 companies by mobile usage | M
+--- q
+Return the bottom 2 companies by number of mobile events. If several companies tie for rank 1 or 2, return all. Order by event count ascending.
+--- schema
+fact_events: id | time_id | user_id | customer_id | client_id ('mobile','desktop') | event_type
+--- build
+> SELECT customer_id, events
+> FROM (
+>     SELECT customer_id,
+>            COUNT(*) AS events,
+? Rank companies, keeping ties
++            DENSE_RANK() OVER (ORDER BY COUNT(*)) AS rnk
+-            ROW_NUMBER() OVER (ORDER BY COUNT(*)) AS rnk :: ties at rank 2 would be cut off
+-            DENSE_RANK() OVER (ORDER BY COUNT(*) DESC) AS rnk :: DESC ranks the TOP companies
+>     FROM fact_events
+>     WHERE client_id = 'mobile'
+>     GROUP BY customer_id
+> ) sub
+> WHERE rnk <= 2
+> ORDER BY events;
+--- answer
+A window function can wrap an aggregate (`ORDER BY COUNT(*)`) because windows are computed after GROUP BY.
+
+=== Top 5 percent fraud scores per state (NTILE) | H
+--- q
+Find the top 5 percentile of claims by fraud score within each state. Output policy number, state, claim cost and fraud score.
+--- schema
+fraud_score: policy_num | state | claim_cost | fraud_score
+--- build
+> SELECT policy_num, state, claim_cost, fraud_score
+> FROM (
+>     SELECT *,
+? Split each state into 100 buckets by score
++            NTILE(100) OVER (PARTITION BY state ORDER BY fraud_score DESC) AS percentile
+-            NTILE(100) OVER (ORDER BY fraud_score DESC) AS percentile :: national percentiles, not per state
+-            NTILE(5) OVER (PARTITION BY state ORDER BY fraud_score DESC) AS percentile :: 5 buckets of 20% each; bucket 1 would be the top 20%
+>     FROM fraud_score
+> ) a
+? Keep the top 5 buckets
++ WHERE percentile <= 5;
+- WHERE percentile >= 95; :: with DESC ordering, bucket 1 is the highest score
+--- answer
+`NTILE(n)` splits ordered rows into n nearly equal buckets. Alternatives: `PERCENT_RANK()` (0–1 rank-based) or `PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY fraud_score)` per state, then filter scores above that cutoff. NTILE is approximate for small groups (fewer than 100 rows → each row is its own bucket).
+
+=== Bottom 2% revenue restaurants in May 2020 | H
+--- q
+Return restaurant IDs and total revenue for the bottom 2% revenue-generating restaurants in May 2020.
+--- schema
+doordash_delivery: customer_placed_order_datetime | restaurant_id | order_total | ...
+--- build
+> WITH btm_rev AS (
+>     SELECT restaurant_id,
+>            SUM(order_total) AS total_order,
+? Bucket into 2% slices
++            NTILE(50) OVER (ORDER BY SUM(order_total)) AS ntile
+-            NTILE(2) OVER (ORDER BY SUM(order_total)) AS ntile :: two halves = 50% each
+-            NTILE(50) OVER (ORDER BY order_total) AS ntile :: order_total isn't grouped; you need the restaurant's SUM
+>     FROM doordash_delivery
+? May 2020 filter
++     WHERE customer_placed_order_datetime >= '2020-05-01'\n      AND customer_placed_order_datetime < '2020-06-01'
+-     WHERE customer_placed_order_datetime BETWEEN '2020-05-01' AND '2020-05-31' :: drops orders after midnight on May 31
+>     GROUP BY restaurant_id
+> )
+> SELECT restaurant_id, total_order
+> FROM btm_rev
+> WHERE ntile = 1
+> ORDER BY total_order DESC;
+--- answer
+100 / 2 = 50 buckets, so bucket 1 of `NTILE(50)` (ascending) is the bottom 2%.
+
+=== Month-over-month revenue change (LAG) | H
+--- q
+Compute month-over-month % change in revenue, formatted YYYY-MM, rounded to 2 decimals, sorted by month.
+--- schema
+sf_transactions: id | created_at | value | purchase_id
+--- build
+? Month label
++ SELECT TO_CHAR(created_at::date, 'YYYY-MM') AS year_month,
+- SELECT EXTRACT(MONTH FROM created_at) AS year_month, :: drops the year: Jan 2019 and Jan 2020 merge
+- SELECT TO_CHAR(created_at::date, 'MM-YYYY') AS year_month, :: sorts wrong as text (01-2020 < 02-2019)
+? MoM change
++        ROUND((SUM(value) - LAG(SUM(value)) OVER w) * 100.0\n              / LAG(SUM(value)) OVER w, 2) AS revenue_diff_pct
+-        ROUND((SUM(value) - LEAD(SUM(value)) OVER w) * 100.0\n              / LEAD(SUM(value)) OVER w, 2) AS revenue_diff_pct :: LEAD looks at the next month
+-        ROUND((SUM(value) - LAG(value) OVER w) * 100.0\n              / LAG(value) OVER w, 2) AS revenue_diff_pct :: LAG of a raw row value, not the previous month's total
+> FROM sf_transactions
+> GROUP BY 1
+> WINDOW w AS (ORDER BY TO_CHAR(created_at::date, 'YYYY-MM'))
+> ORDER BY year_month;
+--- answer
+`WINDOW w AS (...)` names a window you can reuse (Postgres, MySQL 8, BigQuery). The first month returns NULL because there's no previous row. `LAG(x, n, default)` takes an offset and default.
+--- concepts
+- `LAG(col, n)`: value n rows before; `LEAD(col, n)`: n rows after.
+- `x::date` is Postgres cast shorthand; `TO_CHAR(date, 'YYYY-MM')` formats.
+
+=== Percentage of each customer's total spend | M
+--- q
+For every order, show the customer's first name, order details, and the order's share of that customer's total spend, rounded to whole percent.
+--- schema
+orders: id | cust_id | order_date | order_details | total_order_cost
+customers: id | first_name | ...
+--- build
+> SELECT c.first_name,
+>        o.order_details,
+? Share of total per customer
++        ROUND(o.total_order_cost * 100.0\n              / SUM(o.total_order_cost) OVER (PARTITION BY o.cust_id)) AS pct_of_total
+-        ROUND(o.total_order_cost * 100.0\n              / SUM(o.total_order_cost)) AS pct_of_total :: an aggregate without GROUP BY collapses everything (and mixes with non-aggregated columns)
+-        ROUND(o.total_order_cost * 100.0\n              / SUM(o.total_order_cost) OVER ()) AS pct_of_total :: share of the grand total across all customers
+> FROM orders o
+> JOIN customers c ON c.id = o.cust_id
+> ORDER BY c.first_name;
+--- answer
+An aggregate with `OVER (PARTITION BY ...)` keeps every row and attaches the group total. Partition by `cust_id` rather than `first_name` in real life (names aren't unique).
+
+=== Distance per dollar vs monthly average | H
+--- q
+For each date, compute |distance-per-dollar that day − the average distance-per-dollar for that year-month|, rounded to 2 decimals. Order by date.
+--- schema
+uber_request_logs: request_id | request_date | request_status | distance_to_travel | monetary_cost | ...
+--- build
+> WITH d AS (
+>     SELECT request_date,
+>            TO_CHAR(request_date::date, 'YYYY-MM') AS request_mnth,
+>            distance_to_travel / monetary_cost AS dist_to_cost
+>     FROM uber_request_logs
+> )
+> SELECT request_date,
+? Absolute gap vs the month's average
++        ROUND(ABS(dist_to_cost - AVG(dist_to_cost) OVER (PARTITION BY request_mnth))::DECIMAL, 2) AS mean_deviation
+-        ROUND(ABS(dist_to_cost - AVG(dist_to_cost))::DECIMAL, 2) AS mean_deviation :: plain AVG needs GROUP BY and collapses the dates
+-        ROUND(ABS(dist_to_cost - AVG(dist_to_cost) OVER (ORDER BY request_mnth))::DECIMAL, 2) AS mean_deviation :: ORDER BY makes it a running (cumulative) average
+> FROM d
+> ORDER BY request_date;
+--- answer
+Aggregate window functions (`AVG/SUM/MIN/MAX ... OVER`) compare a row to its group without collapsing. Careful: adding `ORDER BY` inside `OVER` changes the default frame to "start of partition → current row", making it cumulative.
+
+=== Running total and 7-day moving average | M
+--- q
+For daily revenue, compute cumulative revenue and a 7-day trailing moving average.
+--- schema
+daily_revenue: dt | revenue   (one row per day)
+--- build
+> SELECT dt,
+>        revenue,
+? Running total
++        SUM(revenue) OVER (ORDER BY dt ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS cum_revenue,
+-        SUM(revenue) OVER (PARTITION BY dt) AS cum_revenue, :: each partition is a single day → equals revenue
+-        SUM(revenue) AS cum_revenue, :: aggregate without GROUP BY collapses to one row
+? 7-day moving average
++        AVG(revenue) OVER (ORDER BY dt ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS ma_7d
+-        AVG(revenue) OVER (ORDER BY dt ROWS BETWEEN 7 PRECEDING AND CURRENT ROW) AS ma_7d :: that's 8 rows (7 before + today)
+-        AVG(revenue) OVER (ORDER BY dt ROWS BETWEEN 3 PRECEDING AND 3 FOLLOWING) AS ma_7d :: centered window uses future days; not a trailing average
+> FROM daily_revenue
+> ORDER BY dt;
+--- answer
+`ROWS` counts physical rows; `RANGE` uses value ranges (e.g. `RANGE BETWEEN INTERVAL '6 days' PRECEDING AND CURRENT ROW` handles missing days correctly in Postgres). If days can be missing, first build a date spine with `generate_series` and LEFT JOIN revenue onto it.
+--- concepts
+- Default frame with ORDER BY: `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` (ties on dt are summed together).
+
+=== Keep the latest record per user (dedup) | M
+--- q
+`user_profile_history` has many versions per user. Return only the latest row per user.
+--- schema
+user_profile_history: user_id | country | plan | updated_at
+--- build
+> SELECT user_id, country, plan, updated_at
+> FROM (
+>     SELECT *,
+? Number each user's rows newest first
++            ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at DESC) AS rn
+-            RANK() OVER (PARTITION BY user_id ORDER BY updated_at DESC) AS rn :: two rows with the same timestamp both get 1 → duplicates remain
+-            ROW_NUMBER() OVER (ORDER BY updated_at DESC) AS rn :: numbering across all users; only one user's row would get 1
+>     FROM user_profile_history
+> ) t
+> WHERE rn = 1;
+--- answer
+This is the most common dedup pattern in ETL (also used for SCD "current row"). Postgres shortcut: `SELECT DISTINCT ON (user_id) * FROM t ORDER BY user_id, updated_at DESC`. Add a tie-breaker column to `ORDER BY` for determinism.
+
+=== Users who bought a new product after day one | H
+--- q
+Users enter a marketing campaign after their first in-app purchase day. Count users who later (on a different day) bought a product they did not buy on their first day.
+--- schema
+marketing_campaign: user_id | created_at (date) | product_id | quantity | price
+--- hint
+Tag each purchase with whether it's on the user's first day, and remember which products were bought that first day.
+--- build
+> WITH tagged AS (
+>     SELECT user_id, product_id, created_at,
+? Find each user's first purchase date
++            MIN(created_at) OVER (PARTITION BY user_id) AS first_day
+-            MIN(created_at) OVER () AS first_day :: the first date in the whole table, not per user
+-            ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY created_at) AS first_day :: a row number, not a date
+>     FROM marketing_campaign
+> ),
+> first_products AS (
+>     SELECT DISTINCT user_id, product_id FROM tagged WHERE created_at = first_day
+> )
+? Count users with a later purchase of a new product
++ SELECT COUNT(DISTINCT t.user_id)\nFROM tagged t\nLEFT JOIN first_products f\n  ON t.user_id = f.user_id AND t.product_id = f.product_id\nWHERE t.created_at > t.first_day\n  AND f.product_id IS NULL;
+- SELECT COUNT(DISTINCT t.user_id)\nFROM tagged t\nWHERE t.created_at > t.first_day; :: counts users who re-bought the same product too
+- SELECT COUNT(t.user_id)\nFROM tagged t\nLEFT JOIN first_products f\n  ON t.user_id = f.user_id AND t.product_id = f.product_id\nWHERE t.created_at > t.first_day\n  AND f.product_id IS NULL; :: counts purchases, not users
+--- answer
+The deck solution uses `RANK() OVER (PARTITION BY user_id ORDER BY created_at) = 1` to flag first-day products, builds a `user_id || '_' || product_id` key, and filters with `NOT IN`, plus `HAVING COUNT(DISTINCT product_id) > 1 AND COUNT(DISTINCT created_at) > 1`. The anti-join above is the same logic, NULL-safe.
+
+=== Email activity percentile rank | M
+--- q
+Rank users by number of emails sent (most active = rank 1) and add an activity percentile. Order by total emails desc.
+--- schema
+google_gmail_emails: id | from_user | to_user | day
+--- build
+> SELECT from_user,
+>        COUNT(*) AS total_emails,
+? Rank by activity
++        ROW_NUMBER() OVER (ORDER BY COUNT(*) DESC, from_user) AS activity_rank,
+-        ROW_NUMBER() OVER (PARTITION BY from_user ORDER BY COUNT(*) DESC) AS activity_rank, :: each user is their own partition → always 1
+? Percentile
++        NTILE(100) OVER (ORDER BY COUNT(*) DESC) AS percentile
+-        PERCENT_RANK() OVER (ORDER BY COUNT(*)) AS percentile :: works but gives 0–1 with the most active user at 1.0, opposite of the spec
+> FROM google_gmail_emails
+> GROUP BY from_user
+> ORDER BY total_emails DESC;
+--- answer
+Add a deterministic tie-breaker (`from_user`) to ROW_NUMBER so results don't change between runs.
+
+@topic Dates & strings
+
+=== Average transaction by billing cycle, older than 10 months | H
+--- q
+For signups with a transaction start date more than 10 months before today, return billing cycle, signup_id, and average transaction amount. Sort billing cycle Z→A, then signup_id ascending.
+--- schema
+signups: signup_id | signup_start_date | plan_id | location
+transactions: transaction_id | signup_id | transaction_start_date | amt
+plans: id | billing_cycle | avg_revenue | currency
+--- build
+> SELECT p.billing_cycle, s.signup_id, AVG(t.amt) AS avg_amt
+> FROM transactions t
+> JOIN signups s ON t.signup_id = s.signup_id
+> JOIN plans p ON s.plan_id = p.id
+? Date filter
++ WHERE t.transaction_start_date < NOW() - INTERVAL '10 months'
+- WHERE t.transaction_start_date > NOW() - INTERVAL '10 months' :: that keeps the RECENT transactions
+- WHERE t.transaction_start_date < NOW() - 10 :: subtracts 10 days (or errors), not months
+> GROUP BY p.billing_cycle, s.signup_id
+? Sort
++ ORDER BY p.billing_cycle DESC, s.signup_id ASC;
+- ORDER BY p.billing_cycle, s.signup_id DESC; :: directions are swapped
+--- answer
+Date arithmetic varies by dialect: Postgres `NOW() - INTERVAL '10 months'` (deck: `now() - 10 * interval '1 month'`), MySQL `DATE_SUB(NOW(), INTERVAL 10 MONTH)`, SQL Server `DATEADD(month, -10, GETDATE())`, BigQuery `DATE_SUB(CURRENT_DATE(), INTERVAL 10 MONTH)`, Snowflake `DATEADD(month, -10, CURRENT_DATE)`.
+--- concepts
+- Current date/time: `CURRENT_DATE`, `NOW()` / `CURRENT_TIMESTAMP` (Postgres), `GETDATE()` (SQL Server).
+
+=== Share of new vs existing users per month | H
+--- q
+Per month (2020), compute share of new users (first-ever activity this month) and existing users.
+--- schema
+fact_events: id | time_id (timestamp) | user_id | customer_id | client_id | event_type
+--- build
+> WITH new_users AS (
+>     SELECT DATE_TRUNC('month', first_seen) AS month, COUNT(*) AS new_users
+>     FROM (
+? First activity per user
++         SELECT user_id, MIN(time_id) AS first_seen FROM fact_events GROUP BY user_id
+-         SELECT user_id, MAX(time_id) AS first_seen FROM fact_events GROUP BY user_id :: MAX is the last activity
+-         SELECT DISTINCT user_id, time_id AS first_seen FROM fact_events :: every activity date, not the first
+>     ) f
+>     GROUP BY 1
+> ),
+> all_users AS (
+>     SELECT DATE_TRUNC('month', time_id) AS month, COUNT(DISTINCT user_id) AS all_users
+>     FROM fact_events
+>     GROUP BY 1
+> )
+> SELECT a.month,
+>        COALESCE(n.new_users, 0) * 1.0 / a.all_users AS share_new_users,
+>        1 - COALESCE(n.new_users, 0) * 1.0 / a.all_users AS share_existing_users
+> FROM all_users a
+? Join, keeping months with zero new users
++ LEFT JOIN new_users n ON n.month = a.month
+- JOIN new_users n ON n.month = a.month :: a month with no new users would disappear (the deck's note)
+> ORDER BY a.month;
+--- answer
+The deck uses `date_part('month', ...)`, fine when all data is one year. `DATE_TRUNC('month', ...)` is safer across years. Key lesson from the deck: use LEFT JOIN in case a month has no new users, and `COALESCE` the NULL to 0.
+
+=== String functions toolbox | E
+--- q
+Fetch the first 5 characters of a name, the last 5, uppercase/lowercase/initcap, concatenate first and last name, replace characters, and get the length.
+--- answer
+~~~sql
+SELECT SUBSTRING(name, 1, 5)      AS first5,   -- also SUBSTR, LEFT(name, 5)
+       RIGHT(name, 5)             AS last5,
+       UPPER(name), LOWER(name),
+       INITCAP(name)              AS proper_case,  -- Postgres/Oracle/Snowflake
+       CONCAT(first_name, ' ', last_name) AS full_name,  -- or first_name || ' ' || last_name
+       REPLACE(phone, '-', '')    AS digits,
+       LENGTH(name)               AS len,          -- LEN() in SQL Server
+       TRIM(name)                 AS trimmed,
+       POSITION('@' IN email)     AS at_pos,
+       SPLIT_PART(email, '@', 2)  AS domain       -- Postgres/Snowflake
+FROM users;
+~~~
+- `CONCAT` treats NULL as '' in most engines; `||` returns NULL if any part is NULL.
+- SQL Server's `STUFF(str, start, length, replacement)` overwrites part of a string; `REPLACE` swaps all occurrences.
+
+=== Email domain counts | E
+--- q
+Count users per email domain, most common first.
+--- schema
+users: user_id | email
+--- build
+? Extract the domain
++ SELECT LOWER(SPLIT_PART(email, '@', 2)) AS domain, COUNT(*) AS n
+- SELECT SPLIT_PART(email, '@', 1) AS domain, COUNT(*) AS n :: part 1 is the username
+- SELECT SUBSTRING(email, 1, 5) AS domain, COUNT(*) AS n :: first five characters, not the domain
+> FROM users
+> GROUP BY 1
+> ORDER BY n DESC;
+--- answer
+Lowercasing avoids counting `Gmail.com` and `gmail.com` separately. Without SPLIT_PART: `SUBSTRING(email FROM POSITION('@' IN email) + 1)`.
+
+=== Fetch alternate (odd/even) rows | E
+--- q
+Return every other row (odd row numbers) of `student` ordered by student_id.
+--- build
+> SELECT student_id
+> FROM (
+? Number the rows
++     SELECT student_id, ROW_NUMBER() OVER (ORDER BY student_id) AS rn
+-     SELECT student_id, RANK() OVER (PARTITION BY student_id ORDER BY student_id) AS rn :: each partition has one row → all 1
+>     FROM student
+> ) t
+? Keep odd rows
++ WHERE MOD(rn, 2) = 1;
+- WHERE MOD(rn, 2) = 0; :: even rows
+- WHERE rn / 2 = 1; :: integer division: only rows 2 and 3
+--- answer
+`MOD(a, b)` or `a % b` returns the remainder. Tables have no inherent order, so you must define one with ROW_NUMBER.
+
+@topic Product & game analytics
+
+=== DAU, MAU and stickiness | M
+--- q
+From `events(user_id, event_ts)`, compute daily active users and DAU/MAU stickiness for each day, where MAU = distinct users active in the trailing 30 days.
+--- hint
+Distinct counts over a rolling window can't be done with `COUNT(DISTINCT) OVER` in most engines. Use a self join on a date range.
+--- build
+> WITH daily AS (
+>     SELECT DISTINCT user_id, event_ts::date AS dt FROM events
+> ),
+> days AS (SELECT DISTINCT dt FROM daily)
+> SELECT d.dt,
+>        COUNT(DISTINCT CASE WHEN a.dt = d.dt THEN a.user_id END) AS dau,
+>        COUNT(DISTINCT a.user_id) AS mau_30d,
+>        COUNT(DISTINCT CASE WHEN a.dt = d.dt THEN a.user_id END) * 1.0 / COUNT(DISTINCT a.user_id) AS stickiness
+> FROM days d
+? Attach each user-day in the trailing 30 days
++ JOIN daily a\n  ON a.dt BETWEEN d.dt - 29 AND d.dt
+- JOIN daily a\n  ON a.dt BETWEEN d.dt - 30 AND d.dt :: 31 days of activity
+- JOIN daily a\n  ON a.dt = d.dt :: only same-day users, so MAU = DAU
+> GROUP BY d.dt
+> ORDER BY d.dt;
+--- answer
+Stickiness (DAU/MAU) says how many monthly users come back on an average day; for mobile games 0.2+ is decent. Deduplicating to (user, day) first keeps the join small. In BigQuery/Snowflake you could use HyperLogLog sketches for approximate rolling distinct counts at scale.
+
+=== Day-1 and Day-7 retention by install cohort | H
+--- q
+Using `installs(user_id, install_date)` and `sessions(user_id, session_date)`, compute D1 and D7 retention per install date.
+--- build
+> SELECT i.install_date,
+>        COUNT(DISTINCT i.user_id) AS installs,
+? D1 retention
++        COUNT(DISTINCT CASE WHEN s.session_date = i.install_date + 1 THEN s.user_id END) * 1.0\n            / COUNT(DISTINCT i.user_id) AS d1_retention,
+-        COUNT(DISTINCT CASE WHEN s.session_date <= i.install_date + 1 THEN s.user_id END) * 1.0\n            / COUNT(DISTINCT i.user_id) AS d1_retention, :: includes the install day itself → nearly 100%
+-        COUNT(CASE WHEN s.session_date = i.install_date + 1 THEN 1 END) * 1.0\n            / COUNT(DISTINCT i.user_id) AS d1_retention, :: counts sessions, not users (multiple sessions inflate it)
+>        COUNT(DISTINCT CASE WHEN s.session_date = i.install_date + 7 THEN s.user_id END) * 1.0
+>            / COUNT(DISTINCT i.user_id) AS d7_retention
+> FROM installs i
+? Join sessions without losing non-returners
++ LEFT JOIN sessions s ON s.user_id = i.user_id
+- JOIN sessions s ON s.user_id = i.user_id :: users with no sessions vanish from the denominator
+> GROUP BY i.install_date
+> ORDER BY i.install_date;
+--- answer
+This is **classic (exact-day) retention**. Variants: **rolling/unbounded retention** (active on day N *or later*), and **bracket retention** (active in days 7–13). Recent cohorts haven't reached day 7 yet; exclude them or show NULL (`WHERE install_date <= CURRENT_DATE - 7`). Filter sessions to `session_date <= install_date + 7` in the ON clause to shrink the join.
+
+=== Longest login streak (gaps and islands) | H
+--- q
+For each user, find the longest streak of consecutive login days.
+--- schema
+logins: user_id | login_date  (may contain multiple logins per day)
+--- hint
+For consecutive dates, `date − ROW_NUMBER()` is constant. Group by that constant.
+--- build
+> WITH d AS (
+>     SELECT DISTINCT user_id, login_date FROM logins
+> ),
+> grp AS (
+>     SELECT user_id, login_date,
+? Island key
++            login_date - CAST(ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY login_date) AS INT) AS island
+-            login_date - CAST(ROW_NUMBER() OVER (ORDER BY login_date) AS INT) AS island :: numbering across all users breaks every user's sequence
+-            LAG(login_date) OVER (PARTITION BY user_id ORDER BY login_date) AS island :: the previous date alone doesn't identify a streak
+>     FROM d
+> ),
+> streaks AS (
+>     SELECT user_id, island, COUNT(*) AS streak_len
+>     FROM grp
+>     GROUP BY user_id, island
+> )
+? Longest per user
++ SELECT user_id, MAX(streak_len) AS longest_streak\nFROM streaks\nGROUP BY user_id;
+- SELECT user_id, COUNT(*) AS longest_streak\nFROM streaks\nGROUP BY user_id; :: that's the number of streaks
+--- answer
+Dedupe to one row per (user, day) first, or duplicate days break the arithmetic. Example: dates 1,2,3,5,6 with row numbers 1..5 give keys 0,0,0,1,1 → streaks of 3 and 2.
+
+=== Funnel conversion | M
+--- q
+Event funnel: `tutorial_start` → `tutorial_complete` → `first_purchase`. Compute how many users reach each step and step-to-step conversion.
+--- schema
+events: user_id | event_name | event_ts
+--- build
+> WITH f AS (
+>     SELECT user_id,
+? Flag each step per user
++            MAX(CASE WHEN event_name = 'tutorial_start' THEN 1 ELSE 0 END) AS s1,\n           MAX(CASE WHEN event_name = 'tutorial_complete' THEN 1 ELSE 0 END) AS s2,\n           MAX(CASE WHEN event_name = 'first_purchase' THEN 1 ELSE 0 END) AS s3
+-            SUM(CASE WHEN event_name = 'tutorial_start' THEN 1 ELSE 0 END) AS s1,\n           SUM(CASE WHEN event_name = 'tutorial_complete' THEN 1 ELSE 0 END) AS s2,\n           SUM(CASE WHEN event_name = 'first_purchase' THEN 1 ELSE 0 END) AS s3 :: repeated events give values above 1 and inflate the totals
+>     FROM events
+>     GROUP BY user_id
+> )
+> SELECT SUM(s1) AS started,
+>        SUM(s1 * s2) AS completed,
+>        SUM(s1 * s2 * s3) AS purchased,
+>        SUM(s1 * s2) * 1.0 / NULLIF(SUM(s1), 0) AS start_to_complete,
+>        SUM(s1 * s2 * s3) * 1.0 / NULLIF(SUM(s1 * s2), 0) AS complete_to_purchase
+> FROM f;
+--- answer
+`MAX(CASE ...)` turns events into one 0/1 flag per user. Multiplying flags enforces "reached all previous steps". For strict ordering, compare timestamps: `MIN(CASE WHEN event_name='tutorial_complete' THEN event_ts END) > MIN(CASE WHEN event_name='tutorial_start' THEN event_ts END)`. `NULLIF(x, 0)` prevents division by zero.
+
+=== A/B test readout table | M
+--- q
+Given assignments and purchases, produce per variant: users, converters, conversion rate, revenue per user (ARPU).
+--- schema
+ab_assignments: user_id | variant ('control','treatment') | assigned_at
+purchases: user_id | amount | purchased_at
+--- build
+> WITH per_user AS (
+>     SELECT a.user_id, a.variant,
+>            COALESCE(SUM(p.amount), 0) AS revenue,
+>            MAX(CASE WHEN p.user_id IS NOT NULL THEN 1 ELSE 0 END) AS converted
+>     FROM ab_assignments a
+? Count only purchases after assignment
++     LEFT JOIN purchases p\n      ON p.user_id = a.user_id\n     AND p.purchased_at >= a.assigned_at
+-     LEFT JOIN purchases p\n      ON p.user_id = a.user_id :: pre-experiment purchases leak into both groups
+-     JOIN purchases p\n      ON p.user_id = a.user_id\n     AND p.purchased_at >= a.assigned_at :: non-buyers disappear → conversion = 100%
+>     GROUP BY a.user_id, a.variant
+> )
+> SELECT variant,
+>        COUNT(*) AS users,
+>        SUM(converted) AS converters,
+>        AVG(converted * 1.0) AS conversion_rate,
+>        AVG(revenue) AS arpu,
+>        STDDEV(revenue) AS sd_revenue
+> FROM per_user
+> GROUP BY variant;
+--- answer
+Aggregate to one row per user first (the experimental unit), then per variant. Include the standard deviation so you can compute a t-test / confidence interval. Also check the split: users per variant should match the design (sample ratio mismatch check).
+
+=== Median and percentiles of spend | M
+--- q
+Find the median and 90th percentile of revenue per paying user.
+--- schema
+purchases: user_id | amount
+--- build
+> WITH spend AS (
+>     SELECT user_id, SUM(amount) AS revenue FROM purchases GROUP BY user_id
+> )
+? Ordered-set aggregates
++ SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY revenue) AS median_revenue,\n       PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY revenue) AS p90_revenue
+- SELECT AVG(revenue) AS median_revenue,\n       MAX(revenue) * 0.9 AS p90_revenue :: the mean is not the median (spend is heavily skewed), and 90% of max is not P90
+- SELECT MEDIAN(amount) AS median_revenue,\n       PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY amount) AS p90_revenue :: per purchase, not per user (and MEDIAN isn't in Postgres)
+> FROM spend;
+--- answer
+`PERCENTILE_CONT` interpolates; `PERCENTILE_DISC` returns an actual value. BigQuery uses `APPROX_QUANTILES(revenue, 100)[OFFSET(50)]`; Snowflake/Databricks have `MEDIAN()`. In game monetization, revenue is extremely skewed (whales), so report median and percentiles, not just ARPPU.
+
+=== Histogram: users by number of sessions | E
+--- q
+Build a histogram: how many users had 1 session, 2 sessions, etc., last week.
+--- schema
+sessions: session_id | user_id | started_at
+--- build
+> WITH per_user AS (
+>     SELECT user_id, COUNT(*) AS n_sessions
+>     FROM sessions
+>     WHERE started_at >= CURRENT_DATE - 7
+>     GROUP BY user_id
+> )
+? Count users per bucket
++ SELECT n_sessions, COUNT(*) AS n_users\nFROM per_user\nGROUP BY n_sessions\nORDER BY n_sessions;
+- SELECT n_sessions, SUM(n_sessions) AS n_users\nFROM per_user\nGROUP BY n_sessions\nORDER BY n_sessions; :: sums sessions, not users
+--- answer
+"Aggregate twice" pattern: first per entity, then count entities per value. Cap the tail with `LEAST(n_sessions, 20)` to create a "20+" bucket.
+
+=== Cumulative LTV by cohort day | H
+--- q
+For each install cohort month, compute cumulative revenue per installed user at day 0, 7, 30.
+--- schema
+installs: user_id | install_date
+purchases: user_id | amount | purchase_date
+--- build
+> SELECT DATE_TRUNC('month', i.install_date) AS cohort,
+>        COUNT(DISTINCT i.user_id) AS users,
+? LTV at day 7
++        SUM(CASE WHEN p.purchase_date - i.install_date <= 7 THEN p.amount ELSE 0 END)\n            / COUNT(DISTINCT i.user_id) AS ltv_d7,
+-        AVG(CASE WHEN p.purchase_date - i.install_date <= 7 THEN p.amount END) AS ltv_d7, :: averages over purchases, so non-payers are ignored (that's ARPPU-ish, not LTV)
+>        SUM(CASE WHEN p.purchase_date - i.install_date <= 30 THEN p.amount ELSE 0 END)
+>            / COUNT(DISTINCT i.user_id) AS ltv_d30
+> FROM installs i
+> LEFT JOIN purchases p ON p.user_id = i.user_id
+> GROUP BY 1
+> ORDER BY 1;
+--- answer
+LTV curves are cumulative ARPU by days since install. Divide by **all** installed users in the cohort (payers + non-payers). Immature cohorts (installed < 30 days ago) should be excluded from D30. This feeds payback analysis: compare LTV_d30 to CPI/CAC.
+
+@topic Performance & optimization
+
+=== How would you speed up a slow query? | M
+--- q
+A dashboard query on a large events table takes minutes. Walk through how you'd optimize it.
+--- answer
+1. **Read the plan**: `EXPLAIN ANALYZE` (Postgres) / query profile (Snowflake, BigQuery). Look for full scans, huge joins, spills, skew.
+2. **Scan less**: select only needed columns (columnar stores bill by column), filter early, filter on the **partition/cluster key** (e.g. `event_date`), avoid functions on filtered columns.
+3. **Join smarter**: pre-aggregate before joining, join on integer keys, make sure join keys are indexed/clustered, avoid accidental many-to-many fan-out, use `EXISTS` instead of join + DISTINCT.
+4. **Avoid expensive patterns**: `SELECT *`, `DISTINCT` to mask duplicates, `UNION` where `UNION ALL` works, correlated subqueries per row, `OR` across columns (split into UNION ALL), leading `%` wildcards.
+5. **Materialize**: incremental summary tables (daily user aggregates), materialized views, caching.
+6. **Physical design**: indexes (OLTP), partitioning, clustering/sort keys, up-to-date statistics.
+--- concepts
+- **Partition pruning**: engine skips partitions not matching the filter.
+- **Predicate pushdown**: filters applied at the storage layer (Parquet row-group stats).
+
+=== Views, materialized views, temp tables, CTEs | M
+--- q
+When would you use a view vs a materialized view vs a temp table vs a CTE?
+--- answer
+- **CTE**: readability inside one query; may or may not be materialized by the engine.
+- **View**: saved query, no storage; always fresh but recomputed on every read. Good for access control and shared logic.
+- **Materialized view**: stores the result; fast reads, needs refresh (some engines refresh incrementally). Good for heavy dashboard aggregates.
+- **Temp table**: session-scoped intermediate result; useful for multi-step scripts, can be indexed, reused several times.
+
+=== Recursive CTE: org chart depth | H
+--- q
+Given `employees(id, name, manager_id)`, list each employee with their level in the hierarchy (CEO = 1).
+--- build
+? Anchor + recursive members
++ WITH RECURSIVE org AS (\n    SELECT id, name, manager_id, 1 AS lvl\n    FROM employees\n    WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.lvl + 1\n    FROM employees e\n    JOIN org o ON e.manager_id = o.id\n)
+- WITH org AS (\n    SELECT id, name, manager_id, 1 AS lvl\n    FROM employees\n    WHERE manager_id IS NULL\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.lvl + 1\n    FROM employees e\n    JOIN org o ON e.manager_id = o.id\n) :: Postgres/MySQL require the RECURSIVE keyword
+- WITH RECURSIVE org AS (\n    SELECT id, name, manager_id, 1 AS lvl\n    FROM employees\n    UNION ALL\n    SELECT e.id, e.name, e.manager_id, o.lvl + 1\n    FROM employees e\n    JOIN org o ON e.manager_id = o.id\n) :: without the anchor filter every employee starts at level 1
+> SELECT * FROM org ORDER BY lvl, name;
+--- answer
+A recursive CTE = anchor query + `UNION ALL` + recursive query referencing itself; it repeats until no new rows. Also useful for generating date series and walking graphs. Guard against cycles with a depth limit.

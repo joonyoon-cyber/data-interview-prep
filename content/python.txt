@@ -1,0 +1,940 @@
+@section python | Python Coding | Core Python, classic algorithm drills, pandas, NumPy/stats code and PySpark. Coding questions use pick-a-line build mode.
+
+@topic Python fundamentals
+
+=== Mutable vs immutable; list, tuple, set, dict | E
+--- q
+Compare list, tuple, set and dict. Which are mutable? Which can be dictionary keys? What's the lookup cost?
+--- answer
+| Type | Ordered | Mutable | Duplicates | Lookup `x in c` | Hashable (usable as key) |
+|---|---|---|---|---|---|
+| list `[1,2]` | yes | yes | yes | O(n) | no |
+| tuple `(1,2)` | yes | no | yes | O(n) | yes (if items are) |
+| set `{1,2}` | no | yes | no | O(1) avg | no (`frozenset` yes) |
+| dict `{'a':1}` | insertion-ordered (3.7+) | yes | unique keys | O(1) avg by key | no |
+
+Immutable types: `int, float, str, tuple, frozenset, bool, None`. Rule: use a set/dict when you need fast membership; that single change turns many O(n²) loops into O(n).
+
+=== *args and **kwargs | E
+--- q
+What does this print?
+~~~python
+def student_info(*args, **kwargs):
+    print(args)
+    print(kwargs)
+
+courses = ['Math', 'Art']
+info = {'name': 'John', 'age': 22}
+student_info(courses, info)
+student_info(*courses, **info)
+~~~
+--- answer
+~~~text
+(['Math', 'Art'], {'name': 'John', 'age': 22})
+{}
+('Math', 'Art')
+{'name': 'John', 'age': 22}
+~~~
+- `*args` collects extra **positional** arguments into a tuple; `**kwargs` collects extra **keyword** arguments into a dict.
+- In the first call, the list and dict are passed as two positional args, so `kwargs` is empty.
+- At the call site, `*` unpacks an iterable into positional args and `**` unpacks a dict into keyword args.
+
+=== Mutable default argument trap | M
+--- q
+What does this print, and how do you fix it?
+~~~python
+def add_item(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+
+print(add_item(1))
+print(add_item(2))
+~~~
+--- build
+? What does the second call print?
++ # [1, 2]
+- # [2] :: the default list is created once, at definition time, and reused
+- # TypeError :: nothing here raises
+? Fix the signature
++ def add_item(item, bucket=None):
+- def add_item(item, bucket=list()): :: still evaluated once at definition time
+- def add_item(item, bucket=[]) -> list: :: a type hint doesn't change the shared default
+? Create a fresh list inside the function
++     if bucket is None:\n        bucket = []
+-     if not bucket:\n        bucket = [] :: also replaces a caller's empty list they wanted mutated; `is None` is the idiom
+>     bucket.append(item)
+>     return bucket
+--- answer
+Default values are evaluated **once** when the `def` runs, so a mutable default is shared across calls. Use `None` as a sentinel.
+
+=== Comprehensions: list, dict, set, nested | E
+--- q
+Rewrite with comprehensions: (1) squares of nums, (2) all (letter, num) pairs for 'abcd' × range(4), (3) dict name → hero from two lists, excluding 'Peter', (4) unique values of nums.
+--- build
+> nums = [1, 1, 2, 3, 4, 4, 5]
+> names = ['Bruce', 'Clark', 'Peter', 'Logan', 'Wade']
+> heroes = ['Batman', 'Superman', 'Spiderman', 'Wolverine', 'Deadpool']
+? (1) squares
++ squares = [n * n for n in nums]
+- squares = (n * n for n in nums) :: parentheses make a generator, not a list
+- squares = [n * n in nums] :: missing `for`
+? (2) nested loops
++ pairs = [(letter, num) for letter in 'abcd' for num in range(4)]
+- pairs = [(letter, num) for num in range(4) for letter in 'abcd'] :: valid, but loop order is swapped: groups by number instead of letter
+- pairs = [[(letter, num) for letter in 'abcd'] for num in range(4)] :: produces a list of lists, not a flat list
+? (3) dict comprehension with a condition
++ my_dict = {name: hero for name, hero in zip(names, heroes) if name != 'Peter'}
+- my_dict = {name: hero for name in names for hero in heroes if name != 'Peter'} :: nested loops pair every name with every hero; the last hero wins for each key
+- my_dict = {name, hero for name, hero in zip(names, heroes)} :: name, hero without a colon is a syntax error
+? (4) set comprehension
++ my_set = {n for n in nums}
+- my_set = {n: n for n in nums} :: with a colon it's a dict
+--- answer
+Order of `for` clauses in a comprehension matches the order of nested `for` loops written out. A set comprehension equals `set(nums)`.
+
+=== Leap years and days in month | E
+--- q
+Write `is_leap(year)` and `days_in_month(year, month)` (return 'Invalid Month' for bad months).
+--- build
+> month_days = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+> def is_leap(year):
+? Leap-year rule
++     return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+-     return year % 4 == 0 :: 1900 is not a leap year (divisible by 100 but not 400)
+-     return year % 4 == 0 and year % 100 != 0 :: 2000 IS a leap year (divisible by 400)
+> def days_in_month(year, month):
+? Validate input
++     if not 1 <= month <= 12:\n        return 'Invalid Month'
+-     if month > 12:\n        return 'Invalid Month' :: month 0 or negatives slip through (month_days[0] is 0)
+? February in a leap year
++     if month == 2 and is_leap(year):\n        return 29
+-     if is_leap(year):\n        return 29 :: every month of a leap year would return 29
+>     return month_days[month]
+--- answer
+Padding the list with a dummy 0 at index 0 lets `month_days[month]` use 1-based months directly. Library alternative: `calendar.monthrange(year, month)[1]`.
+
+=== is vs ==, shallow vs deep copy | M
+--- q
+What's the difference between `is` and `==`? Between `copy.copy` and `copy.deepcopy`?
+--- answer
+- `==` compares **values** (`__eq__`); `is` compares **identity** (same object in memory). Use `is` only for singletons: `x is None`.
+- `b = a` just binds another name to the same object.
+- **Shallow copy** (`a.copy()`, `list(a)`, `copy.copy(a)`): new outer container, same inner objects. Mutating a nested list shows up in both.
+- **Deep copy** (`copy.deepcopy(a)`): recursively copies everything.
+~~~python
+a = [[1, 2], [3]]
+b = a.copy()
+b[0].append(99)
+print(a)  # [[1, 2, 99], [3]]  inner list is shared
+~~~
+pandas: `df2 = df` is not a copy; use `df.copy()` (deep by default).
+
+=== Generators and yield | M
+--- q
+Write a generator that reads a huge log file and yields only error lines, then count them without loading the file into memory.
+--- build
+? Define a generator function
++ def error_lines(path):\n    with open(path) as f:\n        for line in f:\n            if 'ERROR' in line:\n                yield line
+- def error_lines(path):\n    with open(path) as f:\n        return [line for line in f if 'ERROR' in line] :: builds the whole list in memory
+- def error_lines(path):\n    lines = open(path).readlines()\n    for line in lines:\n        if 'ERROR' in line:\n            yield line :: readlines() loads the entire file first
+? Consume it lazily
++ n_errors = sum(1 for _ in error_lines('app.log'))
+- n_errors = len(error_lines('app.log')) :: generators have no len()
+--- answer
+A generator produces values lazily, one at a time, keeping O(1) memory. Iterating a file object reads line by line. Generator expressions `(x for x in ...)` are the inline version. Data-pipeline relevance: streaming/ chunked processing (`pd.read_csv(..., chunksize=100_000)`).
+
+=== Decorator that times a function | M
+--- q
+Write a `@timer` decorator that prints how long a function call took and still returns the result.
+--- build
+> import time
+> import functools
+> def timer(func):
+? Preserve the wrapped function's name/docstring
++     @functools.wraps(func)
+-     @staticmethod :: unrelated; staticmethod is for class methods
+? Accept any arguments
++     def wrapper(*args, **kwargs):
+-     def wrapper(): :: the decorated function's arguments would be rejected
+>         start = time.perf_counter()
+? Call and keep the result
++         result = func(*args, **kwargs)
+-         func(*args, **kwargs) :: result is lost, so the decorated function returns None
+>         print(f'{func.__name__} took {time.perf_counter() - start:.3f}s')
+>         return result
+? Return the wrapper
++     return wrapper
+-     return wrapper() :: calls it immediately instead of returning the function
+--- answer
+A decorator is a function that takes a function and returns a new one: `@timer` above `def f` means `f = timer(f)`. `functools.wraps` copies `__name__`, `__doc__`.
+
+=== Exceptions: try / except / else / finally | E
+--- q
+Parse a list of strings to floats, skipping bad values and counting them.
+--- build
+> def parse_floats(values):
+>     out, bad = [], 0
+>     for v in values:
+? Guard the risky call
++         try:\n            out.append(float(v))\n        except (ValueError, TypeError):\n            bad += 1
+-         try:\n            out.append(float(v))\n        except:\n            pass :: bare except hides every error (even KeyboardInterrupt) and doesn't count bad rows
+-         if v.isdigit():\n            out.append(float(v))\n        else:\n            bad += 1 :: rejects valid floats like '3.5' or '-2'
+>     return out, bad
+--- answer
+- `else` runs if no exception happened; `finally` always runs (cleanup, closing connections).
+- Catch specific exceptions. `raise ValueError('msg') from err` to re-raise with context.
+
+=== Classes: a simple Player wallet | M
+--- q
+Write a `Wallet` class with a balance, `deposit`, and `spend` that raises if funds are insufficient.
+--- build
+? Define the class and constructor
++ class Wallet:\n    def __init__(self, balance=0):\n        self.balance = balance
+- class Wallet:\n    def __init__(balance=0):\n        self.balance = balance :: missing self parameter
+- class Wallet:\n    balance = 0 :: class attribute shared by every wallet
+>     def deposit(self, amount):
+>         if amount <= 0:
+>             raise ValueError('amount must be positive')
+>         self.balance += amount
+>     def spend(self, amount):
+? Guard against overspending
++         if amount > self.balance:\n            raise ValueError('insufficient funds')
+-         if amount > self.balance:\n            return False :: callers can silently ignore a False; a currency sink should fail loudly
+>         self.balance -= amount
+>         return self.balance
+--- answer
+Instance attributes live on `self`; class attributes are shared by all instances. Add `__repr__` for a readable print. In a real economy service you'd also persist transactions atomically (see SQL ACID).
+
+@topic Strings, dicts & counting
+
+=== Goal parser interpretation | E
+--- q
+A command string contains "G", "()" and "(al)". Interpret "G" as "G", "()" as "o", "(al)" as "al". Example: "G()(al)" → "Goal".
+--- build
+> def interpret(command: str) -> str:
+? Replace tokens
++     return command.replace('()', 'o').replace('(al)', 'al')
+-     return command.replace('(', '').replace(')', '') :: "()" disappears instead of becoming "o"
+-     return command.replace('()', 'o').replace('al', '(al)') :: replacement direction is reversed
+--- answer
+`str.replace(old, new)` replaces all occurrences and returns a new string (strings are immutable). O(n).
+
+=== Destination city | E
+--- q
+`paths[i] = [cityA, cityB]` means a direct path from A to B. The paths form a line. Return the destination city (no outgoing path).
+--- build
+> def dest_city(paths):
+? Collect all cities that have an outgoing path
++     sources = {a for a, b in paths}
+-     sources = [a for a, b in paths] :: works, but `in` on a list is O(n), making the loop O(n²)
+-     sources = {b for a, b in paths} :: these are destinations, not sources
+? Find the destination that never appears as a source
++     for a, b in paths:\n        if b not in sources:\n            return b
+-     for a, b in paths:\n        if a not in sources:\n            return a :: every a is a source by definition
+--- answer
+The deck version counts outgoing paths in a dict with `outgoing_count.get(city, 0) + 1` and returns the city with 0. The set version is shorter and O(n).
+--- concepts
+- `dict.get(key, default)` avoids KeyError; `collections.Counter` / `defaultdict(int)` do the same.
+
+=== Two sum | E
+--- q
+Return indices of two numbers in `nums` that add to `target`. One solution exists. Do better than O(n²).
+--- build
+> def two_sum(nums, target):
+? Store what you've seen
++     seen = {}
+-     seen = [] :: lookups in a list are O(n)
+>     for i, x in enumerate(nums):
+? Check the complement first
++         if target - x in seen:\n            return [seen[target - x], i]
+-         if x in seen:\n            return [seen[x], i] :: looks for the same number, not the complement
+? Then record the current number
++         seen[x] = i
+-         seen[i] = x :: keys must be values so you can look them up
+--- answer
+Hash map: one pass, O(n) time, O(n) space. Checking before inserting prevents using the same element twice.
+
+=== Valid parentheses | M
+--- q
+Given a string of `()[]{}`, return True if brackets are balanced and properly nested.
+--- build
+> def is_valid(s):
+>     pairs = {')': '(', ']': '[', '}': '{'}
+>     stack = []
+>     for ch in s:
+? Opening bracket
++         if ch in '([{':\n            stack.append(ch)
+-         if ch in pairs:\n            stack.append(ch) :: pairs' keys are the CLOSING brackets
+? Closing bracket
++         elif not stack or stack.pop() != pairs[ch]:\n            return False
+-         elif stack[-1] != pairs[ch]:\n            return False :: crashes on an empty stack, and never pops the matched bracket
+? Final check
++     return not stack
+-     return True :: "((" would be considered valid
+--- answer
+Stack = last in, first out. O(n) time. Same pattern applies to parsing nested JSON or validating tag structure.
+
+=== Longest palindrome you can build | E
+--- q
+Given letters `s`, return the length of the longest palindrome you can build with them (case-sensitive). "abccccdd" → 7.
+--- build
+> def longest_palindrome(s: str) -> int:
+? Count characters
++     char_count = {}\n    for ch in s:\n        char_count[ch] = char_count.get(ch, 0) + 1
+-     char_count = {ch: 1 for ch in s} :: every count is 1
+>     final_count = 0
+>     odd_is_present = False
+>     for cnt in char_count.values():
+? Use pairs
++         if cnt % 2 == 0:\n            final_count += cnt\n        else:\n            final_count += cnt - 1\n            odd_is_present = True
+-         if cnt % 2 == 0:\n            final_count += cnt :: odd counts like 3 still contribute a pair (2)
+? One odd letter can sit in the middle
++     if odd_is_present:\n        final_count += 1
+-     final_count += 1 :: adds a middle letter even when all counts are even
+>     return final_count
+--- answer
+Every pair can mirror around the center; at most one unpaired letter goes in the middle. `collections.Counter(s)` builds the counts in one line.
+
+=== Is it a palindrome (ignore case and punctuation) | E
+--- q
+Return True if a sentence is a palindrome considering only letters/digits, ignoring case. "A man, a plan, a canal: Panama" → True.
+--- build
+> def is_palindrome(s):
+? Normalize
++     cleaned = [c.lower() for c in s if c.isalnum()]
+-     cleaned = s.lower().replace(' ', '') :: punctuation like ',' and ':' remains
+-     cleaned = [c for c in s if c.isalpha()] :: case still differs ('A' vs 'a') and digits are dropped
+? Compare with its reverse
++     return cleaned == cleaned[::-1]
+-     return cleaned == cleaned.reverse() :: list.reverse() reverses in place and returns None
+--- answer
+`[::-1]` slices with step −1 to reverse. Two-pointer version uses O(1) extra space.
+
+=== Top-k most frequent words | M
+--- q
+Return the k most frequent words in a list (ties: alphabetical).
+--- build
+> from collections import Counter
+> def top_k(words, k):
+>     counts = Counter(words)
+? Sort by frequency desc, then word asc
++     return sorted(counts, key=lambda w: (-counts[w], w))[:k]
+-     return sorted(counts, key=lambda w: counts[w])[:k] :: ascending order gives the LEAST frequent words
+-     return counts.most_common(k) :: ignores the alphabetical tie rule and returns (word, count) pairs
+--- answer
+`sorted(..., key=...)` with a tuple key sorts by multiple fields; negate numbers for descending. For huge n, `heapq.nsmallest(k, counts, key=...)` is O(n log k).
+
+=== Group anagrams | M
+--- q
+Group words that are anagrams: ["eat","tea","tan","ate","nat","bat"] → [["eat","tea","ate"],["tan","nat"],["bat"]].
+--- build
+> from collections import defaultdict
+> def group_anagrams(words):
+>     groups = defaultdict(list)
+>     for w in words:
+? Build a key shared by anagrams
++         groups[''.join(sorted(w))].append(w)
+-         groups[sorted(w)].append(w) :: a list can't be a dict key (unhashable)
+-         groups[len(w)].append(w) :: same length doesn't mean anagram
+>     return list(groups.values())
+--- answer
+`defaultdict(list)` creates an empty list on first access. Sorting each word costs O(L log L); a 26-count tuple key gives O(L).
+
+@topic Algorithms
+
+=== Binary search | E
+--- q
+Return the index of `target` in sorted `nums`, or −1.
+--- build
+> def search(nums, target):
+>     start, end = 0, len(nums) - 1
+? Loop condition
++     while start <= end:
+-     while start < end: :: misses the case where the target is the last remaining element
+>         mid = (start + end) // 2
+>         if nums[mid] == target:
+>             return mid
+? Move the boundaries
++         elif target > nums[mid]:\n            start = mid + 1\n        else:\n            end = mid - 1
+-         elif target > nums[mid]:\n            start = mid\n        else:\n            end = mid :: without ±1 the loop can run forever
+>     return -1
+--- answer
+O(log n). Python's `bisect.bisect_left(nums, target)` returns the insertion point. Binary search also works on answers ("smallest x such that condition holds").
+
+=== Maximum coins from piles | M
+--- q
+3n piles. Each round you, Alice and Bob pick 3 piles: Alice takes the max, you take the second max, Bob takes the last. Maximize your coins.
+--- build
+> def max_coins(piles):
+? Sort
++     piles = sorted(piles)
+-     piles = sorted(piles, reverse=True)[:len(piles) // 3] :: keeps only the top third, but you never get the largest piles
+>     total = 0
+? Take every second pile from the top, n times
++     for i in range(len(piles) // 3):\n        total += piles[len(piles) - 2 - 2 * i]
+-     for i in range(len(piles) // 3):\n        total += piles[len(piles) - 1 - i] :: those are Alice's piles
+>     return total
+--- answer
+Greedy: give Bob the smallest piles, and in each round take the second largest. Equivalent one-liner: `sum(sorted(piles)[len(piles)//3::2])`. O(n log n).
+
+=== How many numbers are smaller than the current one | E
+--- q
+For each nums[i], count how many nums[j] < nums[i]. [8,1,2,2,3] → [4,0,1,1,3].
+--- build
+> def smaller_numbers(nums):
+? Sorted copy: the first index of a value = how many are smaller
++     sorted_nums = sorted(nums)
+-     sorted_nums = sorted(set(nums)) :: dropping duplicates changes the counts
+? Map each value to its first position
++     first = {}\n    for i, x in enumerate(sorted_nums):\n        if x not in first:\n            first[x] = i
+-     first = {x: i for i, x in enumerate(sorted_nums)} :: duplicates overwrite → you'd get the LAST index
+>     return [first[x] for x in nums]
+--- answer
+O(n log n) vs the brute-force double loop O(n²) in the deck. The counting-sort version (values 0–100) is O(n): prefix-sum a count array.
+
+=== Merge overlapping intervals | M
+--- q
+Merge overlapping intervals: [[1,3],[2,6],[8,10],[15,18]] → [[1,6],[8,10],[15,18]]. (Think: merging overlapping player sessions.)
+--- build
+> def merge(intervals):
+? Sort by start
++     intervals.sort(key=lambda x: x[0])
+-     intervals.sort(key=lambda x: x[1]) :: sorting by end can miss overlaps
+>     merged = []
+>     for start, end in intervals:
+? Overlap check
++         if merged and start <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], end)
+-         if merged and start <= merged[-1][1]:\n            merged[-1][1] = end :: an interval fully inside the previous one would shrink it
+>         else:
+>             merged.append([start, end])
+>     return merged
+--- answer
+Sort O(n log n), then one pass. Use case: sessionization (combine events within 30 minutes into sessions).
+
+=== Moving average with a sliding window | M
+--- q
+Return the moving averages of window size k over a list, in O(n).
+--- build
+> def moving_average(xs, k):
+>     out = []
+>     window_sum = 0
+>     for i, x in enumerate(xs):
+>         window_sum += x
+? Drop the element that leaves the window
++         if i >= k:\n            window_sum -= xs[i - k]
+-         if i > k:\n            window_sum -= xs[i - k] :: off by one: window holds k+1 elements at i == k
+? Emit once the window is full
++         if i >= k - 1:\n            out.append(window_sum / k)
+-         out.append(window_sum / k) :: emits partial windows divided by k
+>     return out
+--- answer
+Running-sum sliding window: O(n) instead of O(nk). pandas: `s.rolling(k).mean()`. NumPy: `np.convolve(xs, np.ones(k)/k, 'valid')`.
+
+=== Level-order traversal of a binary tree (BFS) | M
+--- q
+Return the node values level by level.
+--- build
+> from collections import deque
+> def level_order(root):
+>     if not root:
+>         return []
+? Queue
++     result, queue = [], deque([root])
+-     result, queue = [], [root] :: list.pop(0) is O(n); deque.popleft() is O(1)
+>     while queue:
+>         level = []
+? Process exactly one level
++         for _ in range(len(queue)):
+-         while queue: :: drains the whole queue, so every level is mixed into one
+>             node = queue.popleft()
+>             level.append(node.val)
+? Enqueue children safely
++             if node.left:\n                queue.append(node.left)\n            if node.right:\n                queue.append(node.right)
+-             queue.append(node.left)\n            queue.append(node.right) :: appends None, then node.val crashes (the deck's AttributeError)
+>         result.append(level)
+>     return result
+--- answer
+The deck shows exactly this bug: appending `None` children causes `AttributeError: 'NoneType' object has no attribute 'val'`. BFS uses a queue; DFS uses recursion or a stack.
+
+=== Delete nodes and return the forest | H
+--- q
+Given a binary tree and `to_delete`, delete those nodes and return the roots of the remaining trees.
+--- build
+> def del_nodes(root, to_delete):
+? Fast membership
++     to_delete_set = set(to_delete)
+-     to_delete_set = to_delete :: list membership is O(n) per check
+>     res = []
+>     def helper(node, is_root):
+>         if not node:
+>             return None
+>         deleted = node.val in to_delete_set
+? A surviving node with no parent is a new root
++         if is_root and not deleted:\n            res.append(node)
+-         if not deleted:\n            res.append(node) :: every surviving node would be added, not just roots
+? Recurse: children become roots if this node is deleted
++         node.left = helper(node.left, deleted)\n        node.right = helper(node.right, deleted)
+-         node.left = helper(node.left, False)\n        node.right = helper(node.right, False) :: children of deleted nodes would never be recorded as roots
+>         return None if deleted else node
+>     helper(root, True)
+>     return res
+--- answer
+Post-order style recursion: each call returns the (possibly deleted) node so the parent can unlink it. O(n).
+
+=== Fibonacci with memoization | E
+--- q
+Compute the nth Fibonacci number efficiently.
+--- build
+> from functools import lru_cache
+? Cache results
++ @lru_cache(maxsize=None)
+- @staticmethod :: no caching; recursion stays exponential
+> def fib(n):
+? Base case
++     if n < 2:\n        return n
+-     if n == 0:\n        return 0 :: fib(1) recurses to fib(-1) and never stops
+>     return fib(n - 1) + fib(n - 2)
+--- answer
+Naive recursion is O(2ⁿ); memoization makes it O(n). Iterative: `a, b = 0, 1; for _ in range(n): a, b = b, a + b`.
+
+=== Flatten a nested list | M
+--- q
+Flatten [1, [2, [3, 4]], 5] → [1, 2, 3, 4, 5].
+--- build
+> def flatten(xs):
+>     out = []
+>     for x in xs:
+? Recurse into lists
++         if isinstance(x, list):\n            out.extend(flatten(x))
+-         if isinstance(x, list):\n            out.append(flatten(x)) :: append adds the flattened list as ONE element
+-         if type(x) == 'list':\n            out.extend(flatten(x)) :: compares a type to a string, always False
+>         else:
+>             out.append(x)
+>     return out
+--- answer
+`extend` adds each item; `append` adds the object. Generator version with `yield from flatten(x)`.
+
+=== Big-O of common operations | E
+--- q
+What's the time complexity of: list append, list insert(0, x), `x in list`, `x in set`, dict lookup, sorting, pandas `df.merge`?
+--- answer
+- `list.append`: O(1) amortized. `list.insert(0, x)` / `pop(0)`: O(n). Use `deque`.
+- `x in list`: O(n). `x in set` / dict key lookup: O(1) average.
+- `sorted()` / `.sort()`: O(n log n) (Timsort).
+- `df.merge`: hash join, roughly O(n + m) plus output size.
+- Nested loops over two lists: O(n·m). Usually replaceable with a dict/set lookup.
+
+@topic Pandas
+
+=== Percentage of results in the top 3 (pandas) | E
+--- q
+`fb_search_results` DataFrame has a `position` column. Return the percentage of rows with position ≤ 3.
+--- build
+> import pandas as pd
+? Boolean filter
++ top_3 = fb_search_results[fb_search_results['position'] <= 3]
+- top_3 = fb_search_results['position' <= 3] :: compares the string 'position' to 3
+- top_3 = fb_search_results.loc['position' <= 3] :: same problem; you need the column Series in the mask
+? Percentage
++ pct = top_3.shape[0] / fb_search_results.shape[0] * 100
+- pct = top_3.shape[1] / fb_search_results.shape[1] * 100 :: shape[1] is the number of columns
+--- answer
+One-liner: `(fb_search_results['position'] <= 3).mean() * 100`. The mean of a boolean Series is the share of True. Return `pd.DataFrame({'pct': [pct]})` if a DataFrame is expected.
+
+=== Average Hack popularity by office location | E
+--- q
+`facebook_employees(id, location, ...)` and `facebook_hack_survey(employee_id, popularity, ...)`. Return average popularity per location.
+--- build
+? Join the tables
++ df = pd.merge(facebook_employees, facebook_hack_survey,\n              how='inner', left_on='id', right_on='employee_id')
+- df = pd.merge(facebook_employees, facebook_hack_survey, on='id') :: the survey table has no 'id' column to join on
+- df = pd.concat([facebook_employees, facebook_hack_survey]) :: concat stacks rows; it doesn't match employees to responses
+? Aggregate
++ result = df.groupby('location')['popularity'].mean().reset_index()
+- result = df.groupby('popularity')['location'].mean().reset_index() :: grouped and aggregated columns are swapped
+- result = df['popularity'].mean() :: one overall number, not per location
+--- answer
+`merge` = SQL join (`how='inner'|'left'|'right'|'outer'`). `.reset_index()` turns the group keys back into columns. The deck also shows `df.join(other, lsuffix=..., rsuffix=...)`, which joins on the index; `merge` is clearer for column keys.
+
+=== Highest cost order between two dates | M
+--- q
+Find the customer with the highest total order cost on a single day between 2019-02-01 and 2019-05-01. Output first name, total cost, date.
+--- schema
+customers: id | first_name | ...
+orders: id | cust_id | order_date | order_quantity | order_cost
+--- build
+> df = orders.merge(customers, left_on='cust_id', right_on='id')
+? Line total
++ df['total_cost'] = df['order_quantity'] * df['order_cost']
+- df.total_cost = df.order_quantity * df.order_cost :: attribute assignment does not create a new column
+? Daily total per customer
++ daily = df.groupby(['cust_id', 'first_name', 'order_date'], as_index=False)['total_cost'].sum()
+- daily = df.groupby('cust_id')['total_cost'].sum() :: loses the date; the question is per customer per day
+? Date filter
++ daily = daily[(daily['order_date'] >= '2019-02-01') & (daily['order_date'] <= '2019-05-01')]
+- daily = daily[(daily['order_date'] >= '2019-02-01') and (daily['order_date'] <= '2019-05-01')] :: `and` doesn't work element-wise on Series; use &
+- daily = daily[daily['order_date'] >= '2019-02-01' & daily['order_date'] <= '2019-05-01'] :: & binds tighter than >=, so you need parentheses
+? Top row(s)
++ result = daily[daily['total_cost'] == daily['total_cost'].max()][['first_name', 'total_cost', 'order_date']]
+- result = daily.sort_values('total_cost')[['first_name', 'total_cost', 'order_date']].head(1) :: ascending sort returns the LOWEST
+--- answer
+Use `&`, `|`, `~` with parentheses for boolean masks. Keeping all rows equal to the max handles ties (`sort_values(..., ascending=False).head(1)` from the deck doesn't).
+
+=== loc vs iloc, filtering, query | E
+--- q
+Explain `loc` vs `iloc`, and show three ways to filter rows where country == 'US' and revenue > 100.
+--- answer
+- `df.loc[rows, cols]`: by **label** (index labels, column names, boolean masks). Slices include the end label.
+- `df.iloc[rows, cols]`: by **integer position**. Slices exclude the end.
+~~~python
+mask = (df['country'] == 'US') & (df['revenue'] > 100)
+df[mask]
+df.loc[mask, ['user_id', 'revenue']]
+df.query("country == 'US' and revenue > 100")
+df[df['country'].isin(['US', 'CA'])]
+~~~
+Assigning to a filtered frame (`df[mask]['x'] = 1`) triggers **SettingWithCopyWarning** and may not modify `df`. Use `df.loc[mask, 'x'] = 1`.
+
+=== groupby with multiple aggregations | M
+--- q
+Per game and platform, compute number of players, total revenue, and median session length. Name the output columns.
+--- schema
+sessions: player_id | game | platform | revenue | session_minutes
+--- build
+? Named aggregation
++ out = (sessions.groupby(['game', 'platform'])\n               .agg(players=('player_id', 'nunique'),\n                    revenue=('revenue', 'sum'),\n                    median_minutes=('session_minutes', 'median'))\n               .reset_index())
+- out = sessions.groupby(['game', 'platform']).agg({'player_id': 'count'}) :: count counts rows (sessions), not unique players, and misses the other metrics
+- out = sessions.groupby('game', 'platform').sum() :: groupby takes a LIST of keys; the second argument is the axis
+--- answer
+Named aggregation `new_col=(source_col, func)` gives flat, readable column names. `nunique` = `COUNT(DISTINCT)`. `transform('sum')` returns a same-length Series (like a SQL window function) instead of collapsing.
+
+=== Pivot table: revenue by month and platform | M
+--- q
+Turn a long table (date, platform, revenue) into a month × platform table of revenue, missing combos as 0.
+--- build
+> df['month'] = pd.to_datetime(df['date']).dt.to_period('M')
+? Pivot
++ wide = df.pivot_table(index='month', columns='platform',\n                      values='revenue', aggfunc='sum', fill_value=0)
+- wide = df.pivot(index='month', columns='platform', values='revenue') :: pivot can't aggregate; duplicate (month, platform) rows raise an error
+- wide = df.groupby(['month', 'platform'])['revenue'].sum() :: correct numbers but still long (MultiIndex Series); add .unstack(fill_value=0)
+--- answer
+`pivot_table` = pivot + aggregation (like SQL `SUM(CASE WHEN ...)` per column). `melt` is the inverse (wide → long). `groupby(...).sum().unstack()` is equivalent.
+
+=== Missing values | E
+--- q
+How do you find and handle missing values in a DataFrame?
+--- answer
+~~~python
+df.isna().sum()                    # missing per column
+df.isna().mean()                   # share missing
+df.dropna(subset=['user_id'])      # drop rows missing a key
+df['country'] = df['country'].fillna('unknown')
+df['revenue'] = df['revenue'].fillna(0)            # when missing truly means zero
+df['age'] = df['age'].fillna(df['age'].median())   # simple imputation
+df['age'] = df.groupby('segment')['age'].transform(lambda s: s.fillna(s.median()))
+df['price'] = df['price'].ffill()                  # time series carry-forward
+~~~
+Ask *why* data is missing (MCAR / MAR / MNAR) before imputing; add an `is_missing` flag feature for models. NaN is ignored by `mean/sum`, which can silently bias metrics.
+
+=== Remove duplicates, keep the latest | E
+--- q
+Keep only the latest row per user based on `updated_at`.
+--- build
+? Sort, then drop duplicates
++ latest = (df.sort_values('updated_at')\n            .drop_duplicates(subset='user_id', keep='last'))
+- latest = df.drop_duplicates(subset='user_id', keep='last') :: 'last' is by current row order, which may not be time order
+- latest = df.sort_values('updated_at').drop_duplicates(keep='last') :: without subset, only fully identical rows are dropped
+--- answer
+Alternative: `df.loc[df.groupby('user_id')['updated_at'].idxmax()]`. SQL equivalent: `ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY updated_at DESC) = 1`.
+
+=== Rank within groups | M
+--- q
+Add a column ranking each employee's salary within their department (highest = 1, dense).
+--- build
+? Group-wise rank
++ df['rank'] = (df.groupby('department')['salary']\n                .rank(method='dense', ascending=False))
+- df['rank'] = df['salary'].rank(method='dense', ascending=False) :: ranks across the whole company
+- df['rank'] = df.groupby('department')['salary'].rank(method='first') :: ascending ranks put the LOWEST salary first, and 'first' breaks ties arbitrarily
+--- answer
+`method`: 'average' (default), 'min' (= SQL RANK), 'dense' (= DENSE_RANK), 'first' (= ROW_NUMBER). Top 3 per dept: `df[df['rank'] <= 3]` or `df.sort_values(...).groupby('department').head(3)`.
+
+=== Month-over-month growth with shift | M
+--- q
+From daily revenue, compute monthly revenue and MoM % change.
+--- build
+> df['date'] = pd.to_datetime(df['date'])
+? Monthly totals
++ monthly = df.resample('MS', on='date')['revenue'].sum().to_frame()
+- monthly = df.groupby(df['date'].dt.month)['revenue'].sum().to_frame() :: dt.month merges the same month of different years
+? Previous month and change
++ monthly['mom_pct'] = monthly['revenue'].pct_change() * 100
+- monthly['mom_pct'] = monthly['revenue'].shift(-1) / monthly['revenue'] * 100 :: shift(-1) looks at the NEXT month, and the formula misses "− 1"
+- monthly['mom_pct'] = monthly['revenue'].diff() * 100 :: diff is the absolute change, not a percentage
+--- answer
+`shift(1)` = SQL `LAG`, `shift(-1)` = `LEAD`. `pct_change()` = `x / x.shift(1) - 1`. Within groups: `df.groupby('game')['revenue'].pct_change()`.
+
+=== Rolling and cumulative metrics per user | M
+--- q
+Per user (sorted by date), compute cumulative spend and a 7-row rolling mean of spend.
+--- build
+> df = df.sort_values(['user_id', 'date'])
+? Cumulative per user
++ df['cum_spend'] = df.groupby('user_id')['spend'].cumsum()
+- df['cum_spend'] = df['spend'].cumsum() :: runs across users without resetting
+? Rolling mean per user
++ df['roll7'] = (df.groupby('user_id')['spend']\n                .transform(lambda s: s.rolling(7, min_periods=1).mean()))
+- df['roll7'] = df.groupby('user_id')['spend'].rolling(7).mean() :: returns a MultiIndex Series that doesn't align back to df
+--- answer
+`transform` returns a result aligned to the original rows (like a SQL window function). For time-based windows: `s.rolling('7D', on=...)` with a DatetimeIndex.
+
+=== Cohort retention matrix in pandas | H
+--- q
+From `events(user_id, date)`, build a matrix: rows = install month cohort, columns = months since install, values = % of cohort active.
+--- build
+> df['month'] = pd.to_datetime(df['date']).dt.to_period('M')
+? Cohort = first month per user
++ df['cohort'] = df.groupby('user_id')['month'].transform('min')
+- df['cohort'] = df.groupby('user_id')['month'].min() :: a per-user Series indexed by user_id; it won't align to the event rows
+? Months since cohort start
++ df['age'] = (df['month'] - df['cohort']).apply(lambda x: x.n)
+- df['age'] = df['month'].dt.month - df['cohort'].dt.month :: breaks across year boundaries (Jan − Dec = −11)
+? Active users per cell
++ counts = df.groupby(['cohort', 'age'])['user_id'].nunique().unstack()
+- counts = df.groupby(['cohort', 'age'])['user_id'].count().unstack() :: counts events, not users
+? Normalize by cohort size (age 0)
++ retention = counts.div(counts[0], axis=0) * 100
+- retention = counts / counts.sum() * 100 :: divides by column totals instead of each cohort's size
+--- answer
+This is the standard cohort table I'd build for game retention dashboards. Subtracting Periods gives an offset object; `.n` is the integer number of months.
+
+=== apply vs vectorization | M
+--- q
+Why is `df.apply(lambda row: ..., axis=1)` slow? Rewrite a tiering rule vectorized: revenue ≥ 100 → 'whale', ≥ 10 → 'dolphin', > 0 → 'minnow', else 'non-payer'.
+--- build
+> import numpy as np
+? Vectorized multi-condition
++ df['tier'] = np.select(\n    [df['revenue'] >= 100, df['revenue'] >= 10, df['revenue'] > 0],\n    ['whale', 'dolphin', 'minnow'],\n    default='non-payer')
+- df['tier'] = np.where(df['revenue'] >= 100, 'whale', 'minnow') :: only two outcomes
+- df['tier'] = np.select(\n    [df['revenue'] > 0, df['revenue'] >= 10, df['revenue'] >= 100],\n    ['minnow', 'dolphin', 'whale'],\n    default='non-payer') :: first match wins, so every payer becomes 'minnow'
+--- answer
+`apply(axis=1)` calls a Python function per row (interpreted loop). Vectorized ops run in C over whole arrays, often 10–100× faster. Alternative: `pd.cut(df['revenue'], bins=[-np.inf, 0, 10, 100, np.inf], labels=[...], right=False)`. `np.select` ≈ SQL `CASE WHEN`.
+
+=== merge types and validation | M
+--- q
+You left-join `users` (1 row per user) to `purchases` and the row count grows. Why, and how do you protect against it?
+--- answer
+`purchases` has many rows per user (one-to-many), so each user row is repeated per purchase. That's expected if you want purchase-level rows; it's a bug if you expected one row per user.
+~~~python
+users.merge(purchases, on='user_id', how='left', validate='one_to_many', indicator=True)
+agg = purchases.groupby('user_id', as_index=False)['amount'].sum()
+users.merge(agg, on='user_id', how='left', validate='one_to_one')
+~~~
+- `validate=` raises if the key relationship isn't what you assume.
+- `indicator=True` adds `_merge` ('left_only', 'both') — great for anti-joins.
+- Aggregate first, then merge, to keep one row per user.
+
+=== Melt and concat | E
+--- q
+You have columns `user_id, d1, d7, d30` (retention flags). Convert to long format (user_id, day, retained). Then stack two monthly DataFrames with the same columns.
+--- build
+? Wide → long
++ long = df.melt(id_vars='user_id', value_vars=['d1', 'd7', 'd30'],\n               var_name='day', value_name='retained')
+- long = df.pivot(index='user_id', columns='day') :: pivot goes long → wide, the other direction
+- long = df.stack() :: stacks every column (including user_id) into a Series
+? Stack two frames vertically
++ both = pd.concat([jan, feb], ignore_index=True)
+- both = jan.merge(feb) :: merge joins on common columns instead of stacking
+- both = pd.concat([jan, feb], axis=1) :: axis=1 puts them side by side
+--- answer
+`concat` = SQL `UNION ALL`; `melt` = unpivot; `pivot_table` = pivot.
+
+=== Datetime handling | E
+--- q
+Parse a timestamp column, extract date / hour / weekday, filter the last 30 days, and count events per week.
+--- answer
+~~~python
+df['ts'] = pd.to_datetime(df['ts'], utc=True)
+df['date'] = df['ts'].dt.date
+df['hour'] = df['ts'].dt.hour
+df['weekday'] = df['ts'].dt.day_name()
+recent = df[df['ts'] >= pd.Timestamp.now(tz='UTC') - pd.Timedelta(days=30)]
+weekly = recent.set_index('ts').resample('W-MON')['event_id'].count()
+# or: recent.groupby(pd.Grouper(key='ts', freq='W'))['event_id'].count()
+~~~
+`.dt` accessor ≈ SQL `EXTRACT`; `resample`/`Grouper` ≈ `DATE_TRUNC` + `GROUP BY`. Mind time zones for global games (UTC storage, local reporting).
+
+@topic NumPy, stats & ML code
+
+=== Vectorized z-scores and broadcasting | E
+--- q
+Standardize each column of a 2-D NumPy array X (n × p) without loops.
+--- build
+> import numpy as np
+? Column means and std
++ mu = X.mean(axis=0)\nsd = X.std(axis=0, ddof=1)
+- mu = X.mean(axis=1)\nsd = X.std(axis=1, ddof=1) :: axis=1 gives one value per ROW
+- mu = X.mean()\nsd = X.std() :: a single scalar for the whole matrix
+? Broadcast
++ Z = (X - mu) / sd
+- Z = (X - mu.reshape(-1, 1)) / sd :: reshaping to a column broadcasts across rows (wrong axis) and fails unless n == p
+--- answer
+Broadcasting aligns trailing dimensions: (n, p) − (p,) works because (p,) is stretched across n rows. `ddof=1` gives the sample std. sklearn: `StandardScaler` (uses ddof=0).
+
+=== Bootstrap confidence interval | M
+--- q
+Write a function that returns a 95% bootstrap CI for the mean of `x`.
+--- build
+> import numpy as np
+> def bootstrap_ci(x, n_boot=10_000, alpha=0.05, seed=0):
+>     rng = np.random.default_rng(seed)
+>     x = np.asarray(x)
+? Resample WITH replacement
++     idx = rng.integers(0, len(x), size=(n_boot, len(x)))
+-     idx = np.array([rng.permutation(len(x)) for _ in range(n_boot)]) :: a permutation is sampling WITHOUT replacement → every mean is identical
+-     idx = rng.integers(0, len(x), size=n_boot) :: one draw per replicate, not a full resample of size n
+>     means = x[idx].mean(axis=1)
+? Percentile interval
++     return np.percentile(means, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+-     return np.percentile(means, [alpha, 1 - alpha]) :: percentiles are on a 0–100 scale, and alpha isn't split across two tails
+--- answer
+Bootstrap approximates the sampling distribution by resampling the data. Works for medians, ratios, ARPPU, and other stats without closed-form SEs. I used bootstrap for inference in my dissertation's hazard model.
+
+=== Two-sample A/B test (proportions) | M
+--- q
+Control: 480 conversions / 10,000. Treatment: 560 / 10,000. Write code for a two-proportion z-test and a 95% CI for the difference.
+--- build
+> import numpy as np
+> from scipy import stats
+> x1, n1, x2, n2 = 480, 10_000, 560, 10_000
+> p1, p2 = x1 / n1, x2 / n2
+? Pooled proportion for the test
++ p_pool = (x1 + x2) / (n1 + n2)
+- p_pool = (p1 + p2) / 2 :: only equal to the pooled rate when n1 == n2; use counts
+? Standard error under H0
++ se = np.sqrt(p_pool * (1 - p_pool) * (1 / n1 + 1 / n2))
+- se = np.sqrt(p_pool * (1 - p_pool) / (n1 + n2)) :: wrong variance of a difference
+> z = (p2 - p1) / se
+? Two-sided p-value
++ p_value = 2 * (1 - stats.norm.cdf(abs(z)))
+- p_value = 1 - stats.norm.cdf(z) :: one-sided
+> se_diff = np.sqrt(p1 * (1 - p1) / n1 + p2 * (1 - p2) / n2)
+> ci = (p2 - p1) + np.array([-1, 1]) * 1.96 * se_diff
+--- answer
+z ≈ 2.55, p ≈ 0.011, lift = +0.8pp (≈ +16.7% relative), CI ≈ [0.19pp, 1.41pp]. Library: `statsmodels.stats.proportion.proportions_ztest([x2, x1], [n2, n1])`. The CI uses the unpooled SE.
+
+=== Permutation test | M
+--- q
+Test whether mean revenue differs between groups a and b without assuming normality.
+--- build
+> import numpy as np
+> def perm_test(a, b, n=10_000, seed=0):
+>     rng = np.random.default_rng(seed)
+>     observed = np.mean(b) - np.mean(a)
+>     pooled = np.concatenate([a, b])
+>     count = 0
+>     for _ in range(n):
+? Shuffle labels
++         rng.shuffle(pooled)
+-         pooled = rng.choice(pooled, size=len(pooled)) :: that's bootstrap resampling WITH replacement, not a label shuffle
+? Recompute the statistic under H0
++         diff = pooled[len(a):].mean() - pooled[:len(a)].mean()
+-         diff = pooled[:len(b)].mean() - pooled[len(b):].mean() :: group sizes are swapped when len(a) != len(b)
+>         count += abs(diff) >= abs(observed)
+>     return count / n
+--- answer
+Under H0 group labels are exchangeable, so shuffling builds the null distribution. Good for skewed revenue data (whales).
+
+=== Linear regression with NumPy | M
+--- q
+Fit OLS coefficients for X (with intercept) and y using NumPy.
+--- build
+> import numpy as np
+? Add an intercept column
++ Xd = np.column_stack([np.ones(len(X)), X])
+- Xd = np.column_stack([np.zeros(len(X)), X]) :: a column of zeros adds nothing
+? Solve
++ beta, *_ = np.linalg.lstsq(Xd, y, rcond=None)
+- beta = np.linalg.inv(Xd) @ y :: Xd isn't square; inv fails
+- beta = Xd.T @ y / (Xd.T @ Xd) :: matrix "division" isn't defined; that's element-wise
+--- answer
+Normal equation: β = (XᵀX)⁻¹Xᵀy. `lstsq` (QR/SVD) is more numerically stable than inverting XᵀX. statsmodels: `sm.OLS(y, sm.add_constant(X)).fit().summary()` gives SEs and p-values; scikit-learn's `LinearRegression` gives just predictions/coefs.
+
+=== scikit-learn pipeline with cross-validation | M
+--- q
+Build a churn classifier: scale numeric features, one-hot encode categorical ones, logistic regression, and 5-fold CV AUC with no leakage.
+--- build
+> from sklearn.pipeline import Pipeline
+> from sklearn.compose import ColumnTransformer
+> from sklearn.preprocessing import StandardScaler, OneHotEncoder
+> from sklearn.linear_model import LogisticRegression
+> from sklearn.model_selection import cross_val_score, StratifiedKFold
+? Preprocessing
++ pre = ColumnTransformer([\n    ('num', StandardScaler(), num_cols),\n    ('cat', OneHotEncoder(handle_unknown='ignore'), cat_cols)])
+- X[num_cols] = StandardScaler().fit_transform(X[num_cols]) :: fitting the scaler on all data before CV leaks test-fold statistics
+? Model inside the pipeline
++ model = Pipeline([('pre', pre), ('clf', LogisticRegression(max_iter=1000, class_weight='balanced'))])
+- model = LogisticRegression().fit(X, y) :: fits on everything; nothing left to validate
+? Cross-validation
++ cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)\nscores = cross_val_score(model, X, y, cv=cv, scoring='roc_auc')
+- scores = cross_val_score(model, X, y, cv=5, scoring='accuracy') :: accuracy is misleading for imbalanced churn
+--- answer
+Putting preprocessing inside the Pipeline means it's re-fit on each training fold, so no leakage. Stratified folds keep the churn rate similar per fold. For time-ordered data, use `TimeSeriesSplit` (train on past, test on future). Tune with `GridSearchCV(model, {'clf__C': [...]})`.
+
+=== K-means segmentation in code | M
+--- q
+Segment players with RFM features using k-means and pick k.
+--- build
+> from sklearn.preprocessing import StandardScaler
+> from sklearn.cluster import KMeans
+> from sklearn.metrics import silhouette_score
+? Transform skewed features, then scale
++ X = StandardScaler().fit_transform(np.log1p(rfm[['recency', 'frequency', 'monetary']]))
+- X = rfm[['recency', 'frequency', 'monetary']].values :: unscaled: monetary dominates the distance
+? Try several k
++ scores = {k: silhouette_score(X, KMeans(n_clusters=k, n_init=10, random_state=0).fit_predict(X))\n          for k in range(2, 9)}
+- scores = {k: KMeans(n_clusters=k).fit(X).inertia_ for k in range(2, 9)} :: inertia always falls as k grows; pick with an elbow or silhouette, not the minimum
+> best_k = max(scores, key=scores.get)
+> rfm['segment'] = KMeans(n_clusters=best_k, n_init=10, random_state=0).fit_predict(X)
+--- answer
+K-means uses Euclidean distance, so scale features and tame skew (`log1p`). Profile segments afterwards (mean R/F/M per cluster) and name them ("lapsing spenders", "engaged non-payers"). This mirrors RFM/clustering work I did at Retina AI and Pixelberry.
+
+@topic PySpark
+
+=== PySpark groupBy and aggregation | M
+--- q
+In PySpark, compute daily active users and revenue per game from an `events` DataFrame.
+--- build
+> from pyspark.sql import functions as F
+? Aggregate
++ daily = (events\n    .withColumn('dt', F.to_date('event_ts'))\n    .groupBy('game_id', 'dt')\n    .agg(F.countDistinct('user_id').alias('dau'),\n         F.sum('revenue').alias('revenue')))
+- daily = events.groupby(['game_id', 'dt']).agg({'user_id': 'nunique'}) :: pandas syntax; and 'dt' doesn't exist yet
+- daily = (events\n    .groupBy('game_id', F.to_date('event_ts'))\n    .agg(F.count('user_id').alias('dau'))) :: count counts events, not distinct users
+--- answer
+Transformations are **lazy**; nothing runs until an action (`show`, `count`, `write`). For big data, `F.approx_count_distinct` is much cheaper than exact distinct.
+
+=== PySpark window: latest row per user | M
+--- q
+Keep the latest record per user in PySpark.
+--- build
+> from pyspark.sql import Window, functions as F
+? Define the window
++ w = Window.partitionBy('user_id').orderBy(F.col('updated_at').desc())
+- w = Window.orderBy('updated_at') :: no partition → one global window (and a single-partition shuffle)
+> latest = (df.withColumn('rn', F.row_number().over(w))
+? Filter and clean up
++               .filter(F.col('rn') == 1)\n              .drop('rn'))
+-               .where('rn' == 1)) :: compares the string 'rn' to 1 in Python → False
+--- answer
+Same pattern as SQL ROW_NUMBER. Alternative: `df.dropDuplicates(['user_id'])` keeps an arbitrary row, not the latest.
+
+=== Broadcast join | M
+--- q
+Join a 2-billion-row events table to a 500-row game dimension efficiently in PySpark.
+--- build
+> from pyspark.sql.functions import broadcast
+? Join
++ joined = events.join(broadcast(games), on='game_id', how='left')
+- joined = broadcast(events).join(games, on='game_id', how='left') :: broadcasting the huge table would blow up driver/executor memory
+- joined = events.crossJoin(games).filter('events.game_id = games.game_id') :: builds a 1-trillion-row product before filtering
+--- answer
+Broadcasting ships the small table to every executor, avoiding a shuffle of the big one. Spark does it automatically below `spark.sql.autoBroadcastJoinThreshold` (10MB default).
