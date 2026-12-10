@@ -1,0 +1,1079 @@
+@section mds | Modern Data Stack & DevOps | The tools, how a pipeline is chosen, reference architectures, dbt, orchestration, CI/CD, Docker, Terraform and DataOps.
+
+@topic What the modern data stack is
+
+=== What is the "modern data stack"? | E
+--- q
+Explain the modern data stack (MDS) to an interviewer in under a minute. What are its layers?
+--- answer
+The **modern data stack** is a set of cloud-native, mostly managed tools, each doing one job, wired together around a **cloud warehouse or lakehouse**. The core pattern is **ELT**: copy raw data in first, then transform it with SQL inside the warehouse.
+
+### The layers (follow the data left → right)
+| Layer | Job | Typical tools |
+|---|---|---|
+| Sources | where data is born | app DB (Postgres/MySQL), event SDKs, SaaS (Salesforce, Stripe, ad networks), files |
+| Ingestion | copy data in | Fivetran, Airbyte, Stitch, Debezium (CDC), Kafka, Segment / Snowplow (events) |
+| Storage + compute | hold and query it | Snowflake, BigQuery, Redshift, Databricks; open tables (Iceberg, Delta) on S3/GCS |
+| Transformation | raw → clean → business models | dbt, SQLMesh, Spark, Dataform |
+| Orchestration | run things in order, on time | Airflow, Dagster, Prefect, dbt Cloud jobs |
+| Quality + observability | catch bad data | dbt tests, Great Expectations, Soda, Monte Carlo, Elementary |
+| Governance + catalog | find, trust, secure data | Unity Catalog, DataHub, Atlan, Collibra |
+| Semantic / metrics layer | one definition of "DAU" | dbt Semantic Layer, LookML, Cube |
+| Consumption | use it | BI (Looker, Tableau, Power BI, Superset, Mode), notebooks, ML |
+| Activation | push it back out | reverse ETL (Hightouch, Census), feature stores |
+
+**One-liner:** "Managed connectors land raw data in a cloud warehouse, dbt turns it into tested models, an orchestrator schedules it, and BI and ML read from the marts, with everything in git and deployed through CI/CD."
+--- concepts
+- **Managed / SaaS**: the vendor runs the servers; you pay per usage instead of running clusters.
+- **Separation of storage and compute**: data sits in cheap object storage, and compute clusters scale independently. This is what made ELT practical.
+- **Modular**: each layer can be swapped. That's both the strength (best-of-breed) and the weakness (many vendors, many bills, integration work).
+
+=== How did we get here? A short history | E
+--- q
+Why did the stack shift from Hadoop / on-prem ETL to the modern data stack, and where is it heading?
+--- answer
+1. **On-prem warehouse era (1990s–2000s)**: Teradata, Oracle, SQL Server. Compute was expensive and fixed, so data was **transformed before loading (ETL)** with tools like Informatica and SSIS. Schemas were rigid.
+2. **Hadoop / big data era (~2008–2015)**: HDFS + MapReduce, then Hive and Spark. It scaled cheaply but was operationally heavy (cluster management, Java, tuning). "Data lakes" often became data swamps.
+3. **Cloud warehouse era (~2014–)**: Redshift, then BigQuery and Snowflake separated storage from compute and billed per use. Loading everything raw and transforming with SQL (**ELT**) became cheap. **dbt** brought software engineering (git, tests, modularity) to SQL. This bundle got the name "modern data stack".
+4. **Lakehouse + open table formats (~2020–)**: Delta Lake, Apache Iceberg and Hudi add ACID transactions, time travel and schema evolution to files in object storage. One copy of data can then serve SQL, Spark and ML. Snowflake, BigQuery and Databricks all read Iceberg now.
+5. **Consolidation (now)**: teams got tired of paying and integrating 10+ vendors, so platforms bundle layers (Databricks and Snowflake both do ingestion, orchestration, catalog, ML and AI) and vendors merge (e.g. Databricks bought Tabular, the Iceberg company; Fivetran and dbt Labs announced a merger). AI/LLM workloads are pushing more unstructured data and vector search into the same platforms.
+
+**Interview angle:** tools change fast; the *layers and trade-offs* don't. Talk in terms of layers, then name the tools you've used.
+--- concepts
+- **Data swamp**: a lake with no catalog, ownership or quality. Lots of data nobody can trust or find.
+- **Open table format**: a metadata layer over Parquet files that tracks which files make up a table version, so many engines can read and write it safely.
+
+=== Warehouse vs lakehouse: Snowflake, BigQuery, Redshift, Databricks | M
+--- q
+Compare the major storage/compute platforms. How would you choose between them?
+--- answer
+| | Snowflake | BigQuery | Redshift | Databricks |
+|---|---|---|---|---|
+| Model | warehouse (+ Iceberg tables) | serverless warehouse | warehouse (provisioned or serverless) | lakehouse (Spark + SQL warehouse) |
+| Cloud | AWS / Azure / GCP | GCP | AWS | AWS / Azure / GCP |
+| Billing | credits per second a virtual warehouse runs | per TB scanned (on-demand) or slots | per node-hour or RPU | DBUs per cluster/warehouse time + your cloud VMs |
+| Strength | easy, near-zero admin, data sharing | no clusters at all, huge scans, GA4/Firebase export | deep AWS integration | Spark, streaming, ML, notebooks, open formats |
+| Watch out | idle warehouses burn credits | `SELECT *` on big tables costs money | tuning (dist/sort keys), concurrency | more engineering to run well |
+
+### How to choose
+1. **Which cloud are you on already?** Egress costs and IAM make "same cloud" a strong default. On GCP → BigQuery is the natural pick; AWS → Redshift, Snowflake or Databricks.
+2. **Workload mix.** Mostly SQL analytics and BI → Snowflake or BigQuery. Heavy Spark, streaming, ML or unstructured data → Databricks.
+3. **Team skills.** Analysts who write SQL vs engineers who write PySpark.
+4. **Cost shape.** Spiky ad-hoc queries suit per-query billing (BigQuery on-demand); steady 24/7 loads suit reserved capacity.
+5. **Openness.** If you want to avoid lock-in, store data in Iceberg/Delta so multiple engines can read it.
+
+Mobile games built on Firebase often use **BigQuery** because the Firebase/GA4 event export lands there natively.
+--- concepts
+- **Virtual warehouse (Snowflake)**: a compute cluster you size (XS → 6XL) and auto-suspend; storage is shared.
+- **Slots (BigQuery)**: units of query compute; you can buy reservations instead of paying per TB scanned.
+- **DBU**: Databricks Unit, its billing unit of compute time.
+
+=== Open table formats: Iceberg, Delta, Hudi | M
+--- q
+What problem do Apache Iceberg, Delta Lake and Apache Hudi solve? How do they differ?
+--- answer
+Plain Parquet files in S3 have no transactions: two writers can corrupt a table, readers can see half-written data, and "update a row" means rewriting files by hand. Table formats add a **metadata/transaction log** on top of the files:
+
+- **ACID transactions**: concurrent writes are safe, readers see a consistent snapshot.
+- **Time travel**: query the table as of a version or timestamp; roll back bad loads.
+- **Schema evolution**: add, rename or reorder columns safely.
+- **Row-level ops**: `MERGE`, `UPDATE`, `DELETE` (needed for CDC and GDPR deletes).
+- **Partition evolution / hidden partitioning** (Iceberg): change partitioning without rewriting queries.
+- **Engine independence**: Spark, Trino, Flink, Snowflake, BigQuery and DuckDB can read the same table.
+
+| | Delta Lake | Iceberg | Hudi |
+|---|---|---|---|
+| Origin | Databricks | Netflix → Apache | Uber → Apache |
+| Sweet spot | Databricks ecosystem | multi-engine, vendor-neutral; the industry's common standard | upsert-heavy, near-real-time ingestion |
+
+Iceberg needs a **catalog** (AWS Glue, Polaris/Snowflake Open Catalog, Unity Catalog, Nessie, a REST catalog) to track where each table's current metadata lives.
+--- concepts
+- **Snapshot**: an immutable list of data files that make up the table at one point in time. A commit swaps the pointer to a new snapshot atomically.
+- **Compaction / OPTIMIZE**: merge many small files into fewer big ones; **VACUUM / expire snapshots**: delete old files you no longer need for time travel.
+
+=== Query engines: Trino, Spark, DuckDB, ClickHouse | M
+--- q
+Beyond the big warehouses, what other query engines show up in modern stacks and when would you use them?
+--- answer
+- **Apache Spark**: distributed engine for large batch ETL, streaming and ML in Python/Scala/SQL. Use when data is big and logic is more than SQL.
+- **Trino / Presto (Starburst, AWS Athena)**: distributed SQL over data where it lives (S3, Postgres, Kafka...). Great for querying a lake without loading it and for federating sources.
+- **DuckDB**: an in-process analytical database (like SQLite for analytics). It runs on a laptop or inside a Python job and reads Parquet/CSV directly; for data up to tens or hundreds of GB it is often faster and far cheaper than spinning up a cluster. MotherDuck is the hosted version.
+- **ClickHouse / Apache Druid / Apache Pinot**: real-time OLAP. Sub-second aggregations over billions of rows for user-facing dashboards and live metrics. Good fit for live-ops game dashboards.
+- **Polars**: fast DataFrame library (Rust) for single-machine work; a pandas alternative.
+
+Rule of thumb: **don't use a distributed system until one machine is truly not enough.**
+--- concepts
+- **Federated query**: one SQL statement joining data from multiple systems without copying it first.
+- **Real-time OLAP**: column stores tuned for high-concurrency, low-latency queries on fresh data.
+
+@topic Ingestion
+
+=== Ingestion options: build vs buy | M
+--- q
+You need data from 15 SaaS tools and the production Postgres DB in the warehouse. What are your options?
+--- answer
+### 1. Managed ELT connectors (buy)
+**Fivetran, Airbyte Cloud, Stitch, Hevo**, and the platforms' own (Snowflake connectors, Databricks Lakeflow Connect, BigQuery Data Transfer Service). You pick a source, give credentials, and they handle the API, pagination, rate limits, schema changes and incremental syncs.
+- Pros: hours instead of weeks; they absorb API changes.
+- Cons: cost grows with volume (Fivetran bills on monthly active rows); less control; another vendor.
+
+### 2. Open-source / self-hosted
+**Airbyte OSS, Meltano (Singer taps), dlt (data load tool, a Python library)**. Free software, but you run and maintain it.
+
+### 3. Custom code
+Python scripts or Lambdas / Cloud Functions calling APIs, orchestrated by Airflow or Dagster. Full control, but you own every API change, retry and backfill.
+
+### 4. CDC for databases
+**Debezium → Kafka**, or managed CDC (Fivetran, AWS DMS, Datastream on GCP). Reads the DB's transaction log, so it captures every insert/update/delete without hammering the DB with queries.
+
+### Decision
+- Common SaaS source with a good connector → **buy**. Engineering time is more expensive than the subscription.
+- Rare or internal API → **dlt / custom code**.
+- Big, busy OLTP DB where you need deletes and low latency → **log-based CDC**.
+- Very high volume where per-row pricing explodes → self-host or custom.
+--- concepts
+- **Monthly active rows (MAR)**: rows inserted/updated in a month; the unit Fivetran prices on.
+- **Singer tap/target**: an open standard for extract (tap) and load (target) programs that speak JSON over stdout.
+
+=== Change data capture (CDC) in depth | M
+--- q
+How does log-based CDC work, and why is it better than "SELECT * WHERE updated_at > last_run"?
+--- answer
+Databases write every change to a **transaction log** before applying it (Postgres **WAL**, MySQL **binlog**, SQL Server CDC tables). Log-based CDC tools (Debezium, DMS, Fivetran) read that log and emit one event per change:
+
+~~~json
+{"op": "u", "before": {"id": 7, "status": "trial"}, "after": {"id": 7, "status": "paid"}, "ts_ms": 1733800000000}
+~~~
+
+**vs query-based (`updated_at` watermark):**
+| | Query-based | Log-based CDC |
+|---|---|---|
+| Deletes | missed (the row is gone) | captured (`op: d`) |
+| Intermediate updates | only the latest state | every change |
+| Needs `updated_at` column | yes, and it must be reliable | no |
+| Load on source DB | repeated scans | reads the log, very light |
+| Latency | as often as you poll | seconds |
+| Complexity | low | higher (Kafka, replication slots, schema registry) |
+
+Downstream, you apply the change stream with **MERGE** into the target table (or keep the full history as SCD2).
+
+Gotchas: Postgres replication slots keep WAL around until consumed, so a stuck CDC consumer can fill the DB's disk. Also handle schema changes and the initial snapshot.
+--- concepts
+- **WAL (write-ahead log)**: Postgres's append-only change log, used for crash recovery and replication.
+- **Replication slot**: a bookmark in the WAL for a consumer; the DB keeps WAL until the slot advances.
+
+=== Event tracking: Segment, Snowplow, Firebase | E
+--- q
+How does product/game event data typically get into the warehouse?
+--- answer
+1. **Instrument** the client (app/game) with an SDK: `track("level_complete", {level: 12, duration_s: 84})`.
+2. **Collect**: events go to a collector endpoint (Segment, Snowplow, RudderStack, Firebase/GA4, Amplitude, mParticle, or your own HTTP endpoint → Kafka/Kinesis/Pub/Sub).
+3. **Land**: raw events stream or batch into the warehouse or lake (often one wide table or one table per event).
+4. **Model**: dbt turns raw events into sessions, funnels, DAU, retention and revenue facts.
+
+Best practices:
+- A **tracking plan** (event names, required properties, types, owner) agreed with product, ideally enforced by schema validation (Snowplow schemas, Segment Protocols). It's a data contract for events.
+- Include `event_id` (for dedup), `user_id`/`device_id`, client timestamp **and** server timestamp, app version, platform.
+- Expect late and duplicate events from mobile devices that were offline.
+--- concepts
+- **CDP (customer data platform)**: Segment-style tools that collect events, resolve identities and forward data to many destinations.
+- **Identity resolution / stitching**: linking anonymous `device_id` activity to a `user_id` after login.
+
+=== Reverse ETL and data activation | E
+--- q
+What is reverse ETL and why do companies use it?
+--- answer
+Reverse ETL **syncs modeled data from the warehouse back into operational tools**: CRM (Salesforce, HubSpot), marketing (Braze, Iterable), ad platforms, support tools, or the game backend.
+
+Examples:
+- Push a `churn_risk_score` or `ltv_segment` per player to Braze so marketing targets high-value lapsing players.
+- Send "likely whales" audiences to ad networks for lookalike campaigns.
+- Put account health scores on Salesforce records for the sales team.
+
+Tools: **Hightouch, Census** (and many CDPs and warehouses now include it). The point: the warehouse becomes the single source of truth, and business tools read from it instead of each building their own logic.
+
+Watch out: you're now writing into production systems, so you need tests, rate limits, idempotent syncs and PII controls.
+
+@topic Transformation & dbt
+
+=== dbt project anatomy | M
+--- q
+Walk through how a dbt project is organized and what `ref()` and `source()` do.
+--- answer
+~~~text
+my_project/
+  dbt_project.yml        # project config, default materializations per folder
+  profiles.yml           # connection (usually in ~/.dbt or env vars, not git)
+  models/
+    staging/             # 1:1 with source tables: rename, cast, light clean
+      _sources.yml       # declares raw tables + freshness checks
+      stg_events.sql
+    intermediate/        # reusable joins / business logic
+    marts/               # final facts & dims for BI (fct_*, dim_*)
+      schema.yml         # descriptions + tests
+  macros/                # reusable Jinja functions
+  snapshots/             # SCD2 history of mutable tables
+  seeds/                 # small CSVs (country codes, mappings)
+  tests/                 # custom (singular) SQL tests
+~~~
+
+- `{{ source('app', 'events') }}` points at a raw table declared in a sources file. It enables lineage and **source freshness** checks.
+- `{{ ref('stg_events') }}` points at another model. dbt resolves it to the right schema for the current environment (dev vs prod), and **builds the DAG from refs**, so models run in dependency order.
+- `dbt build` = run models + tests + snapshots + seeds in DAG order. A failed test stops downstream models.
+- Selectors: `dbt build -s stg_events+` (it and everything downstream), `-s +fct_revenue` (it and its parents), `-s tag:daily`.
+--- concepts
+- **Jinja**: templating language; dbt compiles `.sql` + Jinja into plain SQL for your warehouse.
+- **Staging → intermediate → marts**: the dbt convention mirroring bronze → silver → gold.
+
+=== dbt materializations | M
+--- q
+What are the dbt materializations and when do you use each?
+--- answer
+| Materialization | What dbt creates | Use when |
+|---|---|---|
+| `view` | a view; query runs each time it's read | light staging models, small data, always-fresh |
+| `table` | full rebuild each run (`CREATE TABLE AS`) | marts read often by BI, data small enough to rebuild |
+| `incremental` | inserts/merges only new or changed rows | big event/fact tables where a full rebuild is too slow or costly |
+| `ephemeral` | nothing; inlined as a CTE into downstream models | tiny helper logic |
+| `materialized_view` / dynamic table | warehouse-managed auto-refresh | near-real-time without orchestration |
+| `snapshot` (separate command) | SCD2 history table | tracking changes in mutable source rows |
+
+Default advice: start with views for staging and tables for marts, and **move to incremental only when a model gets slow or expensive**. Incremental models add complexity: late data, backfills (`--full-refresh`) and schema changes.
+--- concepts
+- `is_incremental()`: a macro that's true only when the model already exists and you're not doing a full refresh.
+- `unique_key`: makes the incremental run a MERGE/upsert instead of append-only.
+
+=== Build a dbt incremental model | H
+--- q
+Write an incremental dbt model `fct_events` that merges new events by `event_id`, reprocesses a 3-day lookback window for late data, and on the first run builds everything.
+--- build
+? Config block
++ {{ config(\n    materialized='incremental',\n    unique_key='event_id',\n    incremental_strategy='merge',\n    partition_by={'field': 'event_date', 'data_type': 'date'}\n) }}
+- {{ config(materialized='table') }} :: a table rebuilds everything each run; that's not incremental
+- {{ config(\n    materialized='incremental'\n) }} :: without unique_key, re-processed late rows are appended twice instead of merged
+>
+> select
+>     event_id,
+>     user_id,
+>     event_name,
+>     event_ts,
+>     date(event_ts) as event_date
+? Source
++ from {{ source('app', 'raw_events') }}
+- from raw.app.raw_events :: hard-coding the table breaks lineage, freshness checks and environment switching
+- from {{ ref('raw_events') }} :: ref() is for dbt models; raw tables are declared and read with source()
+? Incremental filter
++ {% if is_incremental() %}\nwhere event_ts >= (select dateadd(day, -3, max(event_ts)) from {{ this }})\n{% endif %}
+- where event_ts >= (select max(event_ts) from {{ this }}) :: without the is_incremental() guard the first run fails, because {{ this }} doesn't exist yet
+- {% if is_incremental() %}\nwhere event_ts > (select max(event_ts) from {{ this }})\n{% endif %} :: no lookback: events arriving late with older timestamps are skipped forever
+? Deduplicate within the batch
++ qualify row_number() over (partition by event_id order by event_ts) = 1
+- group by event_id :: grouping by one column while selecting others is invalid and doesn't pick a row
+- order by event_id :: sorting doesn't remove duplicates; MERGE fails if the source has the same key twice
+--- answer
+~~~sql
+{{ config(
+    materialized='incremental',
+    unique_key='event_id',
+    incremental_strategy='merge',
+    partition_by={'field': 'event_date', 'data_type': 'date'}
+) }}
+
+select
+    event_id,
+    user_id,
+    event_name,
+    event_ts,
+    date(event_ts) as event_date
+from {{ source('app', 'raw_events') }}
+{% if is_incremental() %}
+where event_ts >= (select dateadd(day, -3, max(event_ts)) from {{ this }})
+{% endif %}
+qualify row_number() over (partition by event_id order by event_ts) = 1
+~~~
+- First run (or `dbt run --full-refresh`): `is_incremental()` is false, so the whole source is built.
+- Later runs: only the last 3 days are read, and the MERGE on `event_id` updates existing rows and inserts new ones. Re-running is **idempotent**.
+- `partition_by` syntax shown is BigQuery-style; on Snowflake you'd use `cluster_by`. On BigQuery, the `insert_overwrite` strategy (replace whole partitions) is often cheaper than merge.
+--- concepts
+- `{{ this }}`: the current model's own table in the database.
+- **Lookback window**: re-reading a few recent days so late-arriving rows are caught.
+- `QUALIFY`: filters on a window function result (Snowflake, BigQuery, Databricks, DuckDB).
+
+=== dbt tests, contracts and docs | M
+--- q
+How do you test and document data in dbt?
+--- answer
+~~~yaml
+models:
+  - name: fct_orders
+    description: One row per completed order.
+    config:
+      contract: {enforced: true}    # columns + types must match exactly
+    columns:
+      - name: order_id
+        data_type: varchar
+        tests: [unique, not_null]
+      - name: user_id
+        data_type: varchar
+        tests:
+          - relationships: {to: ref('dim_users'), field: user_id}
+      - name: status
+        data_type: varchar
+        tests:
+          - accepted_values: {values: ['paid', 'refunded', 'chargeback']}
+~~~
+- **Generic tests**: `unique`, `not_null`, `accepted_values`, `relationships`, plus packages (`dbt_utils`, `dbt_expectations`) for ranges, row counts and recency.
+- **Singular tests**: a SQL file in `tests/` that returns failing rows (e.g. negative revenue).
+- **Unit tests** (dbt 1.8+): give mock input rows and expected output for a model's logic, run in CI.
+- **Source freshness**: `dbt source freshness` alerts if raw data stopped arriving.
+- **Contracts**: enforce column names/types so downstream consumers don't break.
+- **Severity**: `warn` vs `error`; error stops downstream models in `dbt build`.
+- **Docs**: `dbt docs generate` builds a site with descriptions and a lineage graph.
+--- concepts
+- **Data test vs unit test**: a data test checks the real data after building; a unit test checks the SQL logic on fixed fake inputs.
+
+=== Semantic layer and metrics | M
+--- q
+What is a semantic (metrics) layer and what problem does it solve?
+--- answer
+Without one, "revenue" or "DAU" is defined separately in Looker, Tableau, a notebook and a spreadsheet, and the numbers never match.
+
+A **semantic layer** defines entities, dimensions and metrics **once in code**:
+~~~yaml
+metrics:
+  - name: dau
+    label: Daily active users
+    type: simple
+    type_params:
+      measure: active_users      # count_distinct(user_id) on fct_sessions
+~~~
+Every tool then asks the layer for `dau by country, week` and gets SQL generated from the same definition.
+
+Options: **dbt Semantic Layer (MetricFlow)**, **LookML** (Looker), **Cube**, AtScale, Power BI semantic models, Snowflake semantic views. It also gives LLM/AI assistants a trustworthy vocabulary to query instead of guessing joins.
+--- concepts
+- **Metric vs measure**: a measure is an aggregation over a column (sum of revenue); a metric is the business definition built on it (ARPDAU = revenue / DAU).
+
+=== Medallion architecture | E
+--- q
+What is the medallion (bronze / silver / gold) architecture?
+--- answer
+A layered way to organize data by quality:
+
+| Layer | Also called | Contents | Rules |
+|---|---|---|---|
+| **Bronze** | raw, landing | data exactly as ingested, plus load metadata | append-only, never edited, keeps history for replay |
+| **Silver** | staging, cleaned | typed, deduped, conformed, PII handled, joined keys | one row per entity/event at a clear grain |
+| **Gold** | marts, presentation | business-level facts, dims, aggregates, features | shaped for BI/ML, documented, tested |
+
+Why: you can always **rebuild** silver and gold from bronze when logic changes or a bug is found; each layer has a clear owner and quality bar. In dbt terms: sources → staging → intermediate → marts.
+
+@topic Orchestration
+
+=== Airflow vs Dagster vs Prefect | M
+--- q
+Compare the main orchestrators. Which would you pick for a new team?
+--- answer
+| | Airflow | Dagster | Prefect |
+|---|---|---|---|
+| Core idea | **task**-centric DAGs on a schedule | **asset**-centric: you declare the tables/files you produce | Python **flows** with minimal boilerplate |
+| Strengths | standard, huge ecosystem, every cloud has a managed version | lineage, data-aware scheduling, great local dev & testing, dbt integration | easy to start, dynamic workflows, hybrid execution |
+| Weaknesses | older design, testing locally is clunky | smaller community | less common in data-platform job posts |
+| Managed | MWAA (AWS), Cloud Composer (GCP), Astronomer | Dagster+ | Prefect Cloud |
+
+Also: **dbt Cloud** jobs (if it's mostly dbt), **Databricks Workflows/Jobs**, **AWS Step Functions**, **Kestra**, **Mage**.
+
+**Pick:** Airflow if the company already runs it or wants the hiring pool; Dagster for a greenfield data platform centered on dbt and assets; the warehouse's native scheduler for a very small team.
+
+Golden rule for any orchestrator: **orchestrate, don't compute.** The worker should trigger Spark/dbt/warehouse jobs, not crunch data itself.
+--- concepts
+- **Software-defined asset (Dagster)**: a function that produces a named data asset; dependencies come from which assets it reads.
+- **Data-aware scheduling**: run when upstream data is updated, not just at a clock time (Airflow Datasets/Assets do this too).
+
+=== Schedules, sensors and dependencies across DAGs | M
+--- q
+How do you make a pipeline wait for upstream data instead of guessing a time?
+--- answer
+Options, from weakest to strongest:
+1. **Time offset**: schedule at 04:00 because upstream "usually" finishes by 03:00. Fragile.
+2. **Sensors**: a task that polls until a condition is true: file exists in S3 (`S3KeySensor`), a partition exists, another DAG's task succeeded (`ExternalTaskSensor`), an API reports done. Use `mode='reschedule'` or deferrable sensors so they don't hold a worker slot while waiting.
+3. **Data-aware / event-driven**: Airflow Datasets/Assets or Dagster assets trigger the consumer when the producer marks the data updated. Or an event (S3 notification, Pub/Sub message) triggers the run.
+4. **One DAG** for tightly coupled steps.
+
+Always add a **timeout + alert**: if upstream data hasn't arrived by the SLA time, page someone rather than silently waiting.
+--- concepts
+- **Deferrable operator**: hands the wait to a lightweight async triggerer process, freeing the worker.
+- **SLA**: a promise like "daily KPIs available by 07:00 UTC".
+
+=== Build an asset pipeline in Dagster | M
+--- q
+Write two Dagster assets: `raw_events` loaded daily, and `daily_active_users` computed from it, plus a daily schedule.
+--- lang
+python
+--- build
+> import dagster as dg
+>
+? Partitioning
++ daily = dg.DailyPartitionsDefinition(start_date="2024-01-01")
+- daily = "0 3 * * *" :: a cron string is a schedule, not a partitions definition
+>
+? First asset
++ @dg.asset(partitions_def=daily)\ndef raw_events(context: dg.AssetExecutionContext):\n    day = context.partition_key\n    return load_events_for(day)
+- def raw_events():\n    return load_events_for("today") :: without @dg.asset Dagster doesn't know it's an asset, and "today" isn't reproducible for backfills
+>
+? Downstream asset
++ @dg.asset(partitions_def=daily)\ndef daily_active_users(raw_events):\n    return raw_events["user_id"].nunique()
+- @dg.asset(partitions_def=daily)\ndef daily_active_users():\n    return load_events_for("today")["user_id"].nunique() :: no raw_events parameter, so there's no dependency and no lineage
+- @dg.asset(partitions_def=daily)\ndef daily_active_users(raw_events):\n    return len(raw_events) :: counts events, not distinct users
+>
+? Schedule
++ job = dg.define_asset_job("daily_job", selection="*", partitions_def=daily)\nschedule = dg.build_schedule_from_partitioned_job(job)\ndefs = dg.Definitions(assets=[raw_events, daily_active_users], schedules=[schedule])
+- while True:\n    raw_events(); daily_active_users(); time.sleep(86400) :: a sleep loop has no retries, history, backfills or monitoring
+--- answer
+~~~python
+import dagster as dg
+
+daily = dg.DailyPartitionsDefinition(start_date="2024-01-01")
+
+@dg.asset(partitions_def=daily)
+def raw_events(context: dg.AssetExecutionContext):
+    day = context.partition_key
+    return load_events_for(day)
+
+@dg.asset(partitions_def=daily)
+def daily_active_users(raw_events):
+    return raw_events["user_id"].nunique()
+
+job = dg.define_asset_job("daily_job", selection="*", partitions_def=daily)
+schedule = dg.build_schedule_from_partitioned_job(job)
+defs = dg.Definitions(assets=[raw_events, daily_active_users], schedules=[schedule])
+~~~
+- The **parameter name** `raw_events` declares the dependency, so Dagster draws lineage and runs things in order.
+- **Partitions** make each day an independently runnable, backfillable unit. A backfill of last month is one click or one CLI command.
+- In real projects the assets usually write to the warehouse through an **I/O manager** or call dbt (`dagster-dbt` turns every dbt model into an asset).
+--- concepts
+- **Partition key**: the identifier of the slice being processed ("2024-05-01"); use it instead of "now" for idempotency.
+- **I/O manager**: Dagster's pluggable layer for storing and loading asset outputs.
+
+@topic Choosing a pipeline
+
+=== How do you decide the pipeline design? | M
+--- q
+An interviewer asks: "How would you design a data pipeline for X?" What framework do you use to decide?
+--- answer
+Ask questions first, then choose. Run through these **requirements**:
+
+1. **Consumers & decisions**: who uses it (BI, ML model, product feature, finance) and what decision does it drive?
+2. **Latency / freshness**: daily, hourly, minutes, or sub-second? This is the biggest fork.
+3. **Volume & velocity**: rows/day, GB/day, peak events/sec, growth rate.
+4. **Sources**: databases (CDC?), event streams, SaaS APIs, files. Structured or not?
+5. **Correctness needs**: is it financial (exactly once, reconciled) or directional analytics (approximate OK)?
+6. **Transformation complexity**: SQL joins/aggregations, or ML, NLP, graph, heavy Python?
+7. **Team & skills**: SQL analysts or Spark engineers? How many people will run it?
+8. **Cost & budget**: managed SaaS vs engineering time.
+9. **Governance**: PII, GDPR/CCPA, data residency, access control, audit.
+10. **Existing platform**: cloud provider, tools already licensed.
+
+Then map answers to choices:
+| Decision | Default | Switch when |
+|---|---|---|
+| ETL vs ELT | ELT into warehouse | PII must be removed before landing; non-SQL heavy processing |
+| Batch vs streaming | batch (daily/hourly) | a decision really needs < a few minutes |
+| Ingestion | managed connector | no connector, cost at scale, or CDC needed |
+| Transform | dbt SQL | logic beyond SQL or huge data → Spark |
+| Storage | the cloud warehouse | ML/unstructured/multi-engine → lakehouse + Iceberg/Delta |
+| Orchestration | Airflow/Dagster or native | — |
+| Serving | BI on gold tables | app needs low latency → cache, real-time OLAP, or an API |
+
+Finish with **failure modes**: late data, duplicates, schema changes, backfills, monitoring, cost. That's what senior answers include.
+--- concepts
+- **Freshness vs latency**: freshness is how old the data is when read; latency is the time from event to availability.
+- **Start simple**: batch + ELT + managed tools covers most analytics; add complexity only for a stated requirement.
+
+=== Reference architecture: startup / small team | M
+--- q
+Design a data stack for a 30-person startup with one data person, a Postgres app DB, Stripe, HubSpot and product events.
+--- answer
+Goal: maximum value, minimum maintenance.
+
+~~~text
+Postgres ─┐
+Stripe ───┼─ Fivetran / Airbyte ──> BigQuery or Snowflake (raw)
+HubSpot ──┘                              │
+App events ── Segment / Firebase ────────┘
+                                         ▼
+                           dbt Core or dbt Cloud (staging → marts, tests)
+                                         ▼
+                        Looker Studio / Metabase / Hex for dashboards
+~~~
+- **Ingestion**: managed connectors. No custom code to maintain.
+- **Warehouse**: serverless or auto-suspend, so you pay near zero when idle.
+- **Transform**: dbt with tests; schedule with dbt Cloud or a GitHub Actions cron. **No Airflow yet**: it's overhead for one person.
+- **BI**: one tool, a handful of trusted dashboards built on marts.
+- **DevOps**: one git repo, PR review (even self-review), CI that runs `dbt build` on changes.
+- **Cost**: likely hundreds to low thousands of dollars per month.
+
+What to say you'd add later: an orchestrator when there are >1 pipelines with dependencies, reverse ETL when sales/marketing need scores, a catalog when the team grows.
+
+=== Reference architecture: real-time game analytics | H
+--- q
+Design a pipeline for a mobile game with 5M DAU that needs live-ops dashboards (minutes), daily KPI reporting and ML features (churn, LTV).
+--- answer
+This needs both a streaming path and a batch path.
+
+~~~text
+Game clients ── SDK ──> collector API ──> Kafka / Kinesis / Pub/Sub
+                                              │
+             ┌────────────────────────────────┼──────────────────────────────┐
+             ▼                                ▼                              ▼
+   Flink / Spark Streaming            sink to object storage         alerting rules
+   (windowed aggregates)               (bronze, Iceberg/Delta)       (fraud, economy)
+             ▼                                ▼
+   ClickHouse / Druid / Pinot          dbt / Spark batch (silver, gold)
+   (live-ops dashboards, minutes)             ▼
+                                     warehouse marts ── BI (daily KPIs)
+                                              ▼
+                                     feature tables ── ML training + feature store ── game backend
+Game DB (Postgres/Dynamo) ── CDC ──────────────┘ (purchases, inventory)
+~~~
+Key decisions to say out loud:
+- **One event stream, two consumers**: the same events feed real-time and batch, so definitions match. (A **Kappa**-style approach uses only the stream, with replays from Kafka/bronze.)
+- **Exactly-once vs dedupe**: use `event_id` and dedupe downstream; mobile clients resend.
+- **Event time vs processing time**: window by event time with a watermark for late data; batch reprocesses a lookback window so daily numbers are final and correct.
+- **Revenue**: source of truth is the payments/receipt validation system via CDC, reconciled with app store reports, not client events.
+- **Partitioning**: by event date (and maybe event name); cluster by user_id.
+- **Cost**: keep only needed aggregates in the real-time store; raw goes to cheap object storage.
+--- concepts
+- **Lambda architecture**: separate batch and speed layers whose results are merged. Accurate but two codebases.
+- **Kappa architecture**: one streaming codebase; reprocess by replaying the log.
+
+=== Lambda vs Kappa architecture | M
+--- q
+Explain Lambda vs Kappa architecture and which is more common today.
+--- answer
+- **Lambda**: a **batch layer** recomputes accurate views from all history; a **speed layer** gives approximate real-time results for the recent window; a serving layer merges them. Downside: the same logic is written twice (e.g. Spark batch + Storm/Flink) and they drift apart.
+- **Kappa**: **everything is a stream**. One processing codebase; to fix a bug or change logic you replay the event log (Kafka with long retention, or the lake) through the new version.
+
+Today most teams do a pragmatic mix: a stream lands into a **lakehouse table** (Delta/Iceberg), streaming jobs and batch jobs read the same tables, and engines like Spark Structured Streaming and Flink use the same API for both. Analytics that only need hourly freshness stay plain batch.
+
+=== Build vs buy | M
+--- q
+How do you decide whether to build a data component in-house or buy a managed product?
+--- answer
+**Buy** when:
+- It's not your competitive advantage (connectors, BI, a scheduler).
+- A mature product exists and the cost is less than the engineer time to build and **maintain** it (maintenance is usually the bigger cost).
+- You need it soon.
+
+**Build** when:
+- It's core to the product or a differentiator (a game's matchmaking features, a recommendation pipeline).
+- Scale makes vendor pricing absurd (e.g. per-row pricing on billions of events).
+- Hard constraints: data residency, security, latency, or no product supports your source.
+
+Compare **total cost of ownership**: license + compute + engineering hours to build + on-call + upgrades + the opportunity cost of what those engineers didn't build. Also weigh **lock-in** (can you leave? are formats open?) and **vendor risk** (pricing changes, acquisition).
+
+=== Data mesh vs centralized platform | M
+--- q
+What is data mesh? When does it make sense?
+--- answer
+**Data mesh** is an organizational approach (Zhamak Dehghani) with four principles:
+1. **Domain ownership**: the teams that produce data (payments, game design, marketing) own their analytical data too.
+2. **Data as a product**: each domain publishes datasets with owners, docs, SLAs and contracts.
+3. **Self-serve data platform**: a central platform team provides the tools (storage, pipelines, CI, catalog) so domains can do this without being infra experts.
+4. **Federated governance**: common standards (IDs, PII rules, quality) set together and enforced automatically.
+
+It makes sense for **large orgs** where a central data team is a bottleneck and domains have their own data engineers. For small/mid companies, a **centralized team** (perhaps with embedded analysts) is simpler and usually better. Most companies end up hybrid: a central platform plus domain-owned marts.
+--- concepts
+- **Data product**: a dataset treated like a product: discoverable, documented, tested, versioned, with an owner and an SLA.
+
+@topic Quality, observability & governance
+
+=== Data observability | M
+--- q
+What is data observability and how is it different from data testing?
+--- answer
+- **Testing** checks *known* expectations you wrote: `order_id` is unique, `amount >= 0`.
+- **Observability** watches for *unknown* problems automatically, by tracking signals over time and alerting on anomalies.
+
+The five common pillars:
+1. **Freshness**: did the table update when expected?
+2. **Volume**: row count far above/below normal?
+3. **Schema**: columns added, dropped, type changed?
+4. **Distribution**: null rate jumped, a category disappeared, averages shifted?
+5. **Lineage**: what upstream change caused it and what downstream dashboards are affected?
+
+Tools: Monte Carlo, Bigeye, Metaplane, Elementary (dbt-native, open source), Soda, Great Expectations, and built-in features of Databricks and Snowflake.
+
+Good practice: route alerts to the **owning team's** channel, rank by downstream impact, and track incidents (time to detect, time to resolve).
+
+=== Data catalogs, lineage and access control | M
+--- q
+What do data catalogs and governance tools do?
+--- answer
+- **Catalog**: a searchable inventory of datasets with descriptions, owners, tags (PII, certified), popularity and sample queries. Answers "where is the table for X and can I trust it?"
+- **Lineage**: a graph of how data flows, table- and ideally column-level. Used for impact analysis ("if I change this column, what breaks?") and root cause analysis.
+- **Access control**: who can read what. **RBAC** (roles), **ABAC** (attribute/tag-based, e.g. anything tagged PII is masked unless you have role X), **row-level security**, **column masking**.
+- **Audit**: who queried which data, when.
+
+Tools: **Unity Catalog** (Databricks), **Snowflake Horizon**, **Google Dataplex**, **AWS Glue Data Catalog / Lake Formation**, **DataHub**, **OpenMetadata**, **Atlan**, **Collibra**, **Alation**. Lineage standard: **OpenLineage**.
+--- concepts
+- **Least privilege**: give each user/service only the access it needs.
+- **Dynamic data masking**: the same column shows real or masked values depending on who's querying.
+
+=== Data contracts | M
+--- q
+What is a data contract and how do you enforce one?
+--- answer
+A **data contract** is an agreement between a data **producer** (e.g. the backend team emitting `purchase` events or owning the `orders` table) and its **consumers**. It specifies:
+- schema (fields, types, required/nullable), semantics (what `amount` means, currency, units)
+- quality rules and freshness SLA
+- ownership and a versioning / change process (breaking changes need a new version and notice)
+
+Enforcement points, earliest is best:
+1. **At the source in CI**: a PR that changes the event schema or table fails if it breaks the contract (schema registry compatibility checks, protobuf/Avro/JSON Schema).
+2. **At ingestion**: validate events against the schema; send bad ones to a dead-letter queue.
+3. **In the warehouse**: dbt model contracts and tests.
+
+The cultural point matters as much as the tooling: producers accept responsibility for downstream breakage.
+--- concepts
+- **Schema registry**: a service storing versioned schemas for Kafka topics and checking compatibility (backward, forward, full).
+- **Dead-letter queue (DLQ)**: where invalid messages go for inspection instead of blocking the pipeline.
+
+=== Write-audit-publish | M
+--- q
+Describe the write-audit-publish (WAP) pattern and implement it in SQL.
+--- build
+> -- 1. WRITE: build the new data somewhere consumers can't see
+? Write step
++ create or replace table staging.daily_kpis_new as\nselect event_date, count(distinct user_id) as dau\nfrom silver.events\nwhere event_date = '2024-05-01'\ngroup by event_date;
+- insert into prod.daily_kpis\nselect event_date, count(distinct user_id) as dau\nfrom silver.events\nwhere event_date = '2024-05-01'\ngroup by event_date; :: writes straight to prod, so dashboards see the data before it's checked
+>
+> -- 2. AUDIT: run checks against the staged table
+? Audit step
++ select count(*) as bad_rows\nfrom staging.daily_kpis_new\nwhere dau is null or dau <= 0;\n-- the orchestrator fails the run if bad_rows > 0 or the row count is off vs. last week
+- select * from prod.daily_kpis limit 10; :: eyeballing prod is not an automated audit of the new data
+>
+> -- 3. PUBLISH: only after audits pass, swap atomically
+? Publish step
++ alter table prod.daily_kpis swap with staging.daily_kpis_new;
+- drop table prod.daily_kpis;\ncreate table prod.daily_kpis as select * from staging.daily_kpis_new; :: not atomic: between DROP and CREATE, every query on the table fails
+--- answer
+**Write → Audit → Publish**: produce new data in an isolated place, validate it, then expose it to consumers in one atomic step. Consumers never see broken data; if an audit fails, prod still shows yesterday's good data and you get alerted.
+
+~~~sql
+create or replace table staging.daily_kpis_new as
+select event_date, count(distinct user_id) as dau
+from silver.events
+where event_date = '2024-05-01'
+group by event_date;
+
+select count(*) as bad_rows
+from staging.daily_kpis_new
+where dau is null or dau <= 0;
+
+alter table prod.daily_kpis swap with staging.daily_kpis_new;  -- Snowflake
+~~~
+Other ways to publish atomically: swap a **view** to point at the new table; Iceberg **branches** (write to a branch, audit, fast-forward main); Delta/Iceberg transactions; **blue-green** schemas (build into `analytics_green`, then repoint).
+--- concepts
+- **Atomic swap**: the switch happens in one metadata operation, so readers see either the old or the new table, never a half state.
+- **Blue-green deployment**: run two environments and flip traffic between them.
+
+=== PII and compliance in the stack | M
+--- q
+Where and how do you handle PII in a modern data stack?
+--- answer
+- **Minimize at the source**: don't collect what you don't need; don't put emails in event properties.
+- **Classify and tag** PII columns in the catalog (automatically where possible).
+- **Mask, hash or tokenize** early (silver): keep a salted hash of email for joins; store raw PII only in a restricted schema.
+- **Access policies**: masking policies and row-level security; separate roles for PII access; audit logs.
+- **Encryption**: at rest (default on cloud) and in transit (TLS); customer-managed keys if required.
+- **Deletion (GDPR/CCPA right to be forgotten)**: a deletion request table drives `DELETE`/`MERGE` jobs across all tables; open table formats make row deletes possible; also run VACUUM so old files with the data are removed; remember backups and downstream tools (reverse ETL destinations).
+- **Retention policies**: auto-drop raw data after N days where allowed.
+- **Data residency**: keep EU users' data in EU regions if required.
+
+@topic DevOps & DataOps
+
+=== What is DataOps? | E
+--- q
+What does "DataOps" mean, and how does DevOps apply to data work?
+--- answer
+**DevOps** is a set of practices that let teams ship software changes quickly and safely: version control, code review, automated tests, CI/CD, infrastructure as code, monitoring and fast rollback.
+
+**DataOps** applies the same to data pipelines, with one extra difficulty: you must test both **code** and **data** (the data changes even when the code doesn't).
+
+| DevOps practice | DataOps version |
+|---|---|
+| Git + PR review | dbt models, DAGs, SQL, Terraform all in git |
+| Unit tests | dbt unit tests, pytest for Python transforms |
+| Integration tests | build changed models on a sample/clone in CI |
+| CI/CD | GitHub Actions / GitLab CI / Jenkins run tests and deploy to prod on merge |
+| Environments | dev / staging / prod schemas or accounts |
+| Infra as code | Terraform for warehouses, buckets, roles, Airflow |
+| Monitoring | data observability + pipeline alerts + SLAs |
+| Rollback | revert commit, time travel, re-run idempotent jobs |
+| Containers | Docker images for jobs; Kubernetes to run them |
+
+Goal: anyone can change a pipeline, see it tested automatically, and deploy without fear.
+
+=== Git workflow for data teams | E
+--- q
+Describe a good git workflow for a dbt/Airflow repo.
+--- answer
+1. `git checkout -b feat/add-ltv-model` from `main`.
+2. Develop in your **personal dev schema** (`dbt_jyoon`), run `dbt build -s my_model+`.
+3. Commit small logical changes with clear messages; push; open a **pull request**.
+4. **CI** runs automatically: lint SQL (SQLFluff), compile, build changed models and their children in a temporary CI schema, run tests, maybe show a data diff vs prod.
+5. **Code review**: logic, grain, naming, tests, performance, cost.
+6. **Merge** to `main` → **CD** deploys: the prod scheduler picks up the new code (dbt Cloud job, or a new Docker image for Airflow).
+7. If something breaks: **revert** the commit; fix forward.
+
+Conventions: trunk-based (short-lived branches into `main`) is most common; protect `main` (no direct pushes, CI must pass, 1+ approval); pre-commit hooks for formatting; never commit secrets.
+--- concepts
+- **Trunk-based development**: everyone merges small changes into main often, instead of long-lived feature branches.
+- **Pre-commit hooks**: scripts that run on `git commit` (format, lint, detect secrets).
+
+=== Environments: dev, staging, prod | M
+--- q
+How do you set up separate environments for a data platform?
+--- answer
+- **Dev**: each developer gets their own schema (`dbt_<name>`) or a zero-copy clone, often on sampled or recent data to save cost.
+- **CI**: an ephemeral schema per pull request (`ci_pr_123`), dropped after.
+- **Staging / QA**: mirrors prod config; used for integration tests and stakeholder checks before release.
+- **Prod**: only deployed by CI/CD from `main` using a **service account**; humans have read access.
+
+How it's wired:
+- dbt **targets** in `profiles.yml` (`dev`, `ci`, `prod`) and `generate_schema_name` decide where models land.
+- Config from **environment variables** (`DBT_TARGET`, connection strings), never hard-coded.
+- Separate cloud accounts/projects or at least separate databases and roles for prod.
+- **Zero-copy clone** (Snowflake `CREATE DATABASE dev CLONE prod`), Delta `SHALLOW CLONE` or BigQuery table clones give realistic data cheaply.
+
+**Slim CI**: `dbt build --select state:modified+ --defer --state prod-artifacts/` builds only changed models and their children, and reads unchanged parents from prod. Fast and cheap.
+--- concepts
+- **Service account**: a non-human identity for automated jobs, with its own least-privilege permissions.
+- `--defer`: when a referenced model wasn't built in this environment, use the prod version instead.
+
+=== CI/CD pipeline with GitHub Actions | H
+--- q
+Write a GitHub Actions workflow that runs on every pull request: install dbt, and build and test only the changed models.
+--- lang
+yaml
+--- build
+> name: dbt CI
+? Trigger
++ on:\n  pull_request:\n    branches: [main]
+- on:\n  push:\n    branches: [main] :: that runs after merging; CI should run on the pull request, before the change lands
+- on: schedule :: a cron schedule isn't tied to code changes at all
+>
+> jobs:
+>   dbt-ci:
+>     runs-on: ubuntu-latest
+? Secrets and environment
++     env:\n      DBT_TARGET: ci\n      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+-     env:\n      DBT_TARGET: ci\n      SNOWFLAKE_PASSWORD: hunter2-prod :: a password in the YAML is committed to git and visible to anyone with repo access
+>     steps:
+>       - uses: actions/checkout@v4
+>       - uses: actions/setup-python@v5
+>         with:
+>           python-version: "3.12"
+>       - run: pip install dbt-snowflake
+? Build step
++       - run: dbt deps && dbt build --select state:modified+ --defer --state ./prod-artifacts
+-       - run: dbt run :: builds the whole project and runs no tests
+-       - run: dbt build --full-refresh :: rebuilds every model from scratch: slow and expensive for each PR
+--- answer
+~~~yaml
+name: dbt CI
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  dbt-ci:
+    runs-on: ubuntu-latest
+    env:
+      DBT_TARGET: ci
+      SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install dbt-snowflake
+      - run: dbt deps && dbt build --select state:modified+ --defer --state ./prod-artifacts
+~~~
+- `prod-artifacts` holds the `manifest.json` from the last prod run (downloaded in an earlier step from S3/GCS or a workflow artifact); dbt compares against it to find modified models.
+- Mark this check as **required** in branch protection so a PR can't merge while it fails.
+- A **CD** workflow on `push` to `main` then deploys: runs prod `dbt build`, or builds and pushes a Docker image that the orchestrator uses.
+- Better than passwords: **OIDC** federation or key-pair auth for a service user.
+--- concepts
+- **Workflow / job / step**: a workflow file holds jobs (run on separate runners, in parallel by default); a job is a list of steps.
+- `${{ secrets.X }}`: encrypted repository secrets injected at runtime and masked in logs.
+- **OIDC**: the CI runner gets a short-lived cloud token without storing long-lived keys.
+
+=== Docker for data jobs | M
+--- q
+Why containerize data jobs? Write a Dockerfile for a Python ETL job.
+--- lang
+docker
+--- build
+? Base image
++ FROM python:3.12-slim
+- FROM python:latest :: "latest" changes under you; builds aren't reproducible and the image is large
+- FROM ubuntu :: you'd have to install Python yourself; bigger and slower
+>
+> WORKDIR /app
+? Dependencies (layer caching)
++ COPY requirements.txt .\nRUN pip install --no-cache-dir -r requirements.txt
+- COPY . .\nRUN pip install -r requirements.txt :: copying all code first means any code change re-installs every package
+>
+> COPY src/ ./src/
+? Run as non-root
++ RUN useradd --create-home appuser\nUSER appuser
+- ENV DB_PASSWORD=supersecret :: secrets baked into an image are readable by anyone who can pull it
+>
+? Entrypoint
++ ENTRYPOINT ["python", "-m", "src.etl"]
+- RUN python -m src.etl :: RUN executes at build time, not when the container starts
+--- answer
+~~~dockerfile
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY src/ ./src/
+RUN useradd --create-home appuser
+USER appuser
+ENTRYPOINT ["python", "-m", "src.etl"]
+~~~
+Why containers:
+- **Reproducible**: same Python, packages and OS everywhere (laptop, CI, prod). "Works on my machine" goes away.
+- **Isolation**: each job has its own dependencies; no conflicts on the Airflow worker.
+- **Portable**: run on Kubernetes (`KubernetesPodOperator`), AWS ECS/Fargate/Batch, Cloud Run jobs, Databricks.
+
+Commands: `docker build -t etl:1.4.0 .`, `docker run --env-file .env etl:1.4.0 --date 2024-05-01`, `docker push registry/etl:1.4.0`. Tag images with a **version or git SHA**, not just `latest`.
+--- concepts
+- **Image vs container**: an image is the packaged filesystem + config; a container is a running instance of it.
+- **Layer caching**: each instruction is a cached layer; put rarely changing steps (dependencies) before often changing ones (code).
+- **Registry**: where images are stored (Docker Hub, ECR, GCR/Artifact Registry, GHCR).
+
+=== Kubernetes basics for data engineers | M
+--- q
+What do you need to know about Kubernetes as a data engineer?
+--- answer
+**Kubernetes (K8s)** runs containers across a cluster of machines and keeps them in the state you declare.
+
+Core objects:
+- **Pod**: one or more containers running together; the smallest unit.
+- **Deployment**: keeps N replicas of a long-running pod (APIs, Airflow webserver/scheduler).
+- **Job / CronJob**: run a pod to completion, once or on a schedule (batch ETL).
+- **Service**: stable network address for pods.
+- **ConfigMap / Secret**: configuration and credentials injected into pods.
+- **Namespace**: logical separation (dev, prod, team-a).
+- **Resource requests/limits**: CPU and memory a pod is guaranteed / capped at. Memory over the limit → OOMKilled.
+
+Where it shows up in data: Airflow on K8s (`KubernetesExecutor`, `KubernetesPodOperator`, each task its own pod), **Spark on Kubernetes**, Kafka via Strimzi, Trino, JupyterHub, model serving. Managed: **EKS**, **GKE**, **AKS**. **Helm** charts package these apps.
+
+Many data teams avoid running K8s themselves by using serverless options (Cloud Run, Fargate, Databricks, managed Airflow). Know the concepts; you rarely need to be the cluster admin.
+
+Debug commands: `kubectl get pods -n data`, `kubectl logs <pod>`, `kubectl describe pod <pod>` (shows OOMKilled, image pull errors).
+
+=== Infrastructure as code with Terraform | M
+--- q
+What is infrastructure as code? Write Terraform for a GCS bucket and a BigQuery dataset.
+--- lang
+hcl
+--- build
+? Provider
++ provider "google" {\n  project = var.project_id\n  region  = "us-central1"\n}
+- provider "google" {\n  credentials = "{\"private_key\": \"...\"}"\n} :: never hard-code credentials; use the environment, workload identity or OIDC
+>
+? Raw bucket
++ resource "google_storage_bucket" "raw" {\n  name     = "${var.project_id}-raw-events"\n  location = "US"\n  uniform_bucket_level_access = true\n  lifecycle_rule {\n    condition { age = 90 }\n    action { type = "Delete" }\n  }\n}
+- resource "google_storage_bucket" "raw" {\n  name = "raw-events"\n} :: bucket names are global, so a generic name will likely collide; and there's no retention rule
+>
+? Dataset
++ resource "google_bigquery_dataset" "analytics" {\n  dataset_id = "analytics_${var.env}"\n  location   = "US"\n}
+- resource "google_bigquery_dataset" "analytics" {\n  dataset_id = "analytics"\n  location   = "EU"\n} :: same dataset name in every environment, and a different location from the bucket means cross-region loads fail
+--- answer
+**Infrastructure as code (IaC)**: cloud resources (buckets, warehouses, roles, clusters, Airflow, networking) are defined in code, reviewed in PRs and applied by CI, instead of clicked in a console.
+
+~~~hcl
+provider "google" {
+  project = var.project_id
+  region  = "us-central1"
+}
+
+resource "google_storage_bucket" "raw" {
+  name     = "${var.project_id}-raw-events"
+  location = "US"
+  uniform_bucket_level_access = true
+  lifecycle_rule {
+    condition { age = 90 }
+    action { type = "Delete" }
+  }
+}
+
+resource "google_bigquery_dataset" "analytics" {
+  dataset_id = "analytics_${var.env}"
+  location   = "US"
+}
+~~~
+Workflow: `terraform init` → `terraform plan` (show diff, posted on the PR) → review → `terraform apply` (from CI after merge).
+- **State**: Terraform tracks what it created in a state file; keep it in a **remote backend** (GCS/S3 bucket with locking), never only on a laptop.
+- **Modules**: reusable blocks (e.g. "a team's dataset + roles"); **variables** (`var.env`) let one codebase create dev/staging/prod.
+- **Drift**: someone changes things by hand; `plan` shows it.
+- Alternatives: Pulumi (real programming languages), AWS CloudFormation / CDK, OpenTofu (open-source Terraform fork). Snowflake and Databricks have Terraform providers too.
+--- concepts
+- **Declarative**: you describe the desired end state; the tool works out the create/update/delete steps.
+- **Idempotent apply**: applying the same code twice changes nothing the second time.
+
+=== Secrets management | E
+--- q
+How should pipelines handle passwords, API keys and tokens?
+--- answer
+Never: in code, in git, in Docker images, in notebooks, in plain Airflow Variables, or pasted in Slack.
+
+Instead:
+- A **secrets manager**: AWS Secrets Manager, GCP Secret Manager, Azure Key Vault, HashiCorp Vault. Airflow and Dagster can read connections from them directly (Airflow secrets backend).
+- **CI secrets**: GitHub Actions / GitLab encrypted secrets, injected as env vars and masked in logs.
+- Better: **no long-lived secrets at all**: workload identity / IAM roles for compute, OIDC from CI, key-pair auth with rotation for warehouse service users.
+- **Least privilege** per service account, **rotation**, and audit of access.
+- If a secret leaks into git: rotate it immediately (rewriting history is not enough), then clean up. Use secret scanners (GitHub secret scanning, gitleaks) in pre-commit and CI.
+
+=== Monitoring, alerting and on-call | M
+--- q
+How do you monitor data pipelines in production and handle incidents?
+--- answer
+### What to monitor
+- **Pipeline health**: task failures, retries, duration vs normal, queue/backlog, consumer lag (Kafka).
+- **Data health**: freshness, volume, schema, test failures, anomalies (see data observability).
+- **Infra**: CPU/memory, disk, warehouse queueing, spend.
+- **SLAs**: "fct_daily_kpis ready by 07:00 UTC" with an alert if missed.
+
+### Tools
+Orchestrator alerts (Airflow callbacks, Dagster sensors) → Slack/PagerDuty/Opsgenie; metrics and dashboards in Datadog, Grafana/Prometheus, CloudWatch; logs centralized and searchable.
+
+### Alerting principles
+- Alert on **symptoms users feel** (late or wrong data), not every retry.
+- Every alert has an **owner** and a **runbook** link (what it means, how to check, how to fix).
+- Tune to avoid **alert fatigue**; a noisy alert gets ignored.
+
+### Incident flow
+Detect → acknowledge → assess impact (which dashboards/models/teams via lineage) → communicate (status in a channel, mark affected dashboards) → mitigate (rerun, rollback, pause downstream syncs) → fix root cause → **blameless postmortem** with follow-up actions (new test, contract, alert).
+--- concepts
+- **MTTD / MTTR**: mean time to detect / to resolve.
+- **Runbook**: a step-by-step guide for handling a specific alert.
+- **Blameless postmortem**: focus on how the system allowed the failure, not who caused it.
+
+=== Testing strategy for data pipelines | M
+--- q
+What does a good testing strategy for data pipelines look like?
+--- answer
+A pyramid, cheapest and most numerous at the bottom:
+1. **Static checks**: SQL lint (SQLFluff), Python lint/type checks (ruff, mypy), `dbt compile`, YAML validation. On every commit.
+2. **Unit tests**: transformation logic on small fixed inputs: pytest for Python/PySpark functions, dbt unit tests for SQL models. Cover edge cases (nulls, duplicates, time zones, late data).
+3. **Integration tests**: run the pipeline end-to-end in CI on a sample or a clone; check row counts and key metrics.
+4. **Data tests in production**: dbt tests, contracts, anomaly detection on every run.
+5. **Data diff / regression**: compare a model's output before vs after a change (Datafold, `dbt-audit-helper`) to catch unintended metric changes in review.
+
+Also test **idempotency** (run twice → same result) and **backfills** (run for an old date). Make bugs found in prod become new tests.
+
+=== Deployment strategies and rollback | M
+--- q
+How do you deploy a breaking change to a widely used table safely, and how do you roll back?
+--- answer
+**Safe rollout of a breaking change** (renaming a column in `fct_orders` used by 40 dashboards):
+1. **Find consumers** with lineage and query logs.
+2. **Expand, then contract**: add the new column alongside the old one (or publish `fct_orders_v2`); announce a deprecation date.
+3. Migrate consumers; monitor usage of the old column/table.
+4. Remove the old version after the date (dbt **model versions** support `v1`/`v2` side by side).
+
+**Deploy mechanics**: blue-green schemas or WAP swaps so a release is atomic; feature flags for new pipeline logic; canary (run the new logic for one region or a sample and compare) for risky changes.
+
+**Rollback options**:
+- Revert the git commit and redeploy (code).
+- **Time travel / restore** the table to the previous version (Snowflake `AT(OFFSET => ...)`/`UNDROP`, Delta `RESTORE`, BigQuery `FOR SYSTEM_TIME AS OF`).
+- Re-run idempotent jobs for affected dates.
+- Pause downstream syncs (reverse ETL) so bad data doesn't spread to business tools.
+
+=== Cost management (FinOps) for data | M
+--- q
+Your warehouse bill doubled. How do you find out why and reduce it?
+--- answer
+**Find the cause**
+- Query the platform's usage views (Snowflake `ACCOUNT_USAGE.QUERY_HISTORY` / `WAREHOUSE_METERING_HISTORY`, BigQuery `INFORMATION_SCHEMA.JOBS`, Databricks system tables). Group cost by user, service account, warehouse, dbt model (via query tags/labels), and day.
+- Usual suspects: a new full-refresh model, a dashboard refreshing every 5 minutes, `SELECT *` scans, a warehouse that never suspends, an exploding join, a backfill left looping.
+
+**Reduce it**
+- Incremental models; partition/cluster so queries prune data; select only needed columns.
+- Right-size compute; **auto-suspend** after 60s; separate warehouses per workload (ELT vs BI vs ad-hoc) so you can see and cap each.
+- Schedule less often where freshness doesn't matter; cache BI extracts.
+- Retention and lifecycle rules on storage; drop unused tables (use access history to find them).
+- Guardrails: resource monitors / budgets / quotas with alerts; max bytes billed per query in BigQuery.
+- **Tag everything** (team, project, env) so costs can be charged back and owned.
+--- concepts
+- **Partition pruning**: skipping whole partitions/micro-partitions because the filter excludes them.
+- **Chargeback / showback**: attributing platform cost to the teams that generate it.
+
+=== MLOps basics | M
+--- q
+How does the data platform support machine learning in production (MLOps)?
+--- answer
+The ML lifecycle on top of the data stack:
+1. **Features**: computed from gold/silver tables. A **feature store** (Feast, Databricks/Vertex/SageMaker Feature Store, Tecton) keeps one definition, serves the same values offline (training) and online (low-latency inference), and does **point-in-time correct joins** to avoid leakage.
+2. **Training**: orchestrated, reproducible runs; **experiment tracking** (MLflow, Weights & Biases) logs params, metrics, data versions and artifacts.
+3. **Model registry**: versioned models with stages (staging → production) and approvals (MLflow registry, Unity Catalog, SageMaker).
+4. **Deployment**: batch scoring (write scores to a table; reverse ETL to tools) or real-time serving (an API endpoint, containers on K8s/managed serving).
+5. **Monitoring**: data/feature drift, prediction drift, performance once labels arrive, latency; retrain on schedule or trigger.
+6. **CI/CD for ML**: tests for feature code, validation gates (new model must beat the current one on holdout), canary or shadow deployments.
+
+**Training-serving skew** (features computed differently in training vs production) is the classic failure. Shared feature definitions prevent it.
+--- concepts
+- **Point-in-time join**: for each training label, use only feature values known at that moment.
+- **Shadow deployment**: the new model scores live traffic but its outputs aren't used, for comparison.
+
+@topic Interview drills
+
+=== "Walk me through your data stack" | M
+--- q
+How do you answer "Walk me through the data stack at your last company" so it sounds senior?
+--- answer
+Structure it as a flow plus decisions plus problems:
+
+1. **Big picture in one sentence**: "We ran an ELT stack on [cloud warehouse]: events and DB data landed via [ingestion], dbt modeled them into marts, [orchestrator] scheduled it, and [BI tool] / ML consumed it."
+2. **Walk the layers** left to right with the actual tools and rough scale (events/day, number of models, users of dashboards).
+3. **Your part**: which pieces you built or owned (e.g. "I owned the player-retention and monetization marts and the A/B test pipeline").
+4. **A decision and its trade-off**: "We moved the events model to incremental with a 3-day lookback because full rebuilds took 2 hours and cost $X a day."
+5. **A problem you solved**: a data-quality incident, a cost spike, a late-data issue, and what you changed (test, contract, alert).
+6. **What you'd improve**: shows judgment ("we lacked a semantic layer, so metrics drifted between Tableau and notebooks").
+
+Avoid listing tools with no reasons. Interviewers want *why* each piece was there.
+
+=== Common pitfalls to mention | M
+--- q
+What are common mistakes teams make with modern data stacks?
+--- answer
+- **Tool sprawl**: buying a tool per problem; 12 vendors, overlapping features, no owner. Start with the minimum.
+- **No modeling discipline**: hundreds of dbt models with unclear grain, duplicated logic, no staging layer. "dbt spaghetti."
+- **No tests or ownership**: dashboards break silently; nobody knows who owns a table.
+- **Metric drift**: DAU defined differently in three tools. Fix with a semantic layer or certified marts.
+- **Streaming when batch is enough**: high complexity for no business benefit.
+- **Ignoring cost** until the bill arrives: no auto-suspend, full refreshes, unpartitioned scans.
+- **Click-ops**: infrastructure created by hand, so environments differ and nothing is reproducible.
+- **No backfill/idempotency plan**: reruns create duplicates.
+- **Treating the warehouse as a dumping ground**: raw PII everywhere, no retention.
+- **Building data for its own sake**: no link to decisions. Always tie pipelines to a consumer and a question.
+
+=== Quick-fire terms | E
+--- q
+Define these quickly: idempotent, backfill, SLA, lineage, CDC, upsert, partition, zero-copy clone, OIDC, IaC.
+--- answer
+- **Idempotent**: running it again with the same input gives the same result (no duplicates).
+- **Backfill**: running a pipeline for past dates, to fill gaps or apply new logic historically.
+- **SLA**: a promise about availability or freshness, e.g. "ready by 07:00".
+- **Lineage**: the map of which data comes from which sources and feeds which consumers.
+- **CDC**: change data capture, streaming inserts/updates/deletes from a DB's log.
+- **Upsert**: update if the key exists, insert if not (`MERGE`).
+- **Partition**: splitting a table by a column (often date) so queries scan only relevant parts.
+- **Zero-copy clone**: a copy of a table/database that shares the underlying files until changed; instant and nearly free.
+- **OIDC**: an identity protocol letting CI get short-lived cloud credentials without stored keys.
+- **IaC**: infrastructure as code, defining cloud resources in version-controlled files (Terraform).

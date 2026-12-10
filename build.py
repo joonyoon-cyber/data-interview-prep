@@ -25,7 +25,7 @@ import re
 ROOT = pathlib.Path(__file__).parent
 CONTENT = ROOT / "content"
 DOCS = ROOT / "docs"
-ORDER = ["sql", "python", "de", "ds", "behavioral"]
+ORDER = ["sql", "python", "de", "ds", "mds", "behavioral"]
 
 
 def parse(path):

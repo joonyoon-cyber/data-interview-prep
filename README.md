@@ -1,7 +1,7 @@
 # Data Interview Drills
 
 Mobile-first (iPhone) practice app for data science interviews: 231 questions across
-SQL coding, Python coding, data engineering, data science theory, and behavioral model answers.
+SQL coding, Python coding, data engineering, data science theory, the modern data stack & DevOps (tools, pipeline design, dbt, orchestration, CI/CD, Docker, Terraform), and behavioral model answers.
 
 - **Build-it mode** (SQL/Python coding, plus a few DE questions): assemble the solution line by line by
   picking from 2–4 options; wrong picks explain why they are wrong.
