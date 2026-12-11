@@ -206,6 +206,42 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
 .bottombar .mid.isdone { background: var(--good-bg); color: var(--good); border-color: var(--good); }
 .bottombar .mid:not(.isdone) { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 .foot { color: var(--muted); font-size: 12px; text-align: center; padding-block: 0 32px; }
+
+/* listen: mini player above the bottom bar + settings sheet */
+.iconbtn.listening { color: var(--accent); }
+.speaking { background: color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 6px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); transition: background .2s; }
+body.has-player .qview { padding-bottom: 210px; }
+body.has-player.no-bottombar #app { padding-bottom: 110px; }
+.player { position: fixed; left: 0; right: 0; z-index: 7; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); padding: 0 8px 6px; pointer-events: none; }
+body.no-bottombar .player { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.player .pl { pointer-events: auto; max-width: 720px; margin: 0 auto; background: var(--fg); color: var(--bg); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.25); overflow: hidden; }
+.pl-row { display: flex; align-items: center; gap: 2px; padding: 6px 6px 4px; }
+.pbtn { border: 0; background: transparent; color: inherit; min-width: 42px; height: 44px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; padding: 0 6px; flex: none; }
+.pbtn:active { background: rgba(127,127,127,.25); }
+.pbtn svg { width: 22px; height: 22px; }
+.pbtn.main { min-width: 48px; }
+.pbtn.main svg { width: 28px; height: 28px; }
+.pl-info { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px 0; line-height: 1.25; }
+.pl-info b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-info span { flex: none; max-width: 55%; font-size: 12px; opacity: .75; font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-row .sp { flex: 1; }
+.pl-rate { font-family: var(--font-mono); font-size: 13px; font-weight: 600; min-width: 46px; }
+.pl-bar { height: 3px; background: rgba(127,127,127,.3); }
+.pl-bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.sheet-bg { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+.sheet { background: var(--surface); color: var(--fg); width: 100%; max-width: 720px; max-height: 88vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 8px 16px calc(20px + env(safe-area-inset-bottom, 0px)); -webkit-overflow-scrolling: touch; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 10px; }
+.sheet h3 { margin: 0 0 4px; font-size: 18px; }
+.sheet .lbl { font-size: 13px; font-weight: 600; color: var(--muted); margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+.sheet select { width: 100%; font-size: 16px; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+.sheet .seg { flex: none; }
+.sheet .seg button { font-size: 14px; padding: 9px 4px; }
+.tog { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; cursor: pointer; }
+.tog small { display: block; color: var(--muted); font-size: 13px; }
+.tog input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.sheet .done-row { margin-top: 18px; display: grid; }
+.sheet .done-row .btn { justify-content: center; min-height: 46px; font-size: 15px; }
+.listen-sec { flex: none; }
 @media (prefers-reduced-motion: reduce) { .caret, .editor .ln.new code { animation: none; } }
 </style>
 
@@ -225,7 +261,14 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
     star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2 6.4 20.2l1.1-6.3L2.9 9.5l6.3-.9z"/></svg>',
     starO: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2 6.4 20.2l1.1-6.3L2.9 9.5l6.3-.9z"/></svg>',
-    shuffle: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>'
+    shuffle: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>',
+    phones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.2-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>',
+    prev: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"/></svg>',
+    next: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'
   };
 
   /* ---------- syntax highlighting ---------- */
@@ -358,6 +401,7 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     var h = '<div class="wrap"><section class="hero"><h1>Data science interview drills</h1>' +
       "<p>SQL, Python, data engineering, DS theory, the modern data stack and behavioral answers. Hide the answer, think, then check.</p>" +
       '<div class="overall"><span>' + done + " / " + total + ' done</span><div class="bar"><i style="width:' + pct(done, total) + '%"></i></div><span>' + pct(done, total) + "%</span></div>" +
+      '<div class="row" style="margin-top:12px"><button class="btn" id="home-listen">' + ICON.phones.replace("<svg", '<svg width="18" height="18"') + " Listen to this page</button></div>" +
       (lastQ ? '<a class="resume" href="#' + lastQ.q.id + '"><b>Resume →</b><span>' + esc(lastQ.s.name) + " · " + esc(lastQ.q.title) + "</span></a>" : "") +
       '</section><div class="cards">';
     DATA.sections.forEach(function (s) {
@@ -368,6 +412,11 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     h += '</div><p class="foot">Progress, stars and notes are saved on this device only.</p></div>';
     $("#app").innerHTML = h;
     document.title = "Data Interview Drills";
+    ttsStop();
+    $("#home-listen").addEventListener("click", function () {
+      if (TTS.title === "Home" && TTS.on) { ttsPause(); return; }
+      TTS.chain = null; TTS.q = null; TTS.s = null; TTS.title = "Home"; TTS.build = homeItems; TTS.items = homeItems(); ttsPlay(0);
+    });
   }
 
   function viewSection(s) {
@@ -379,12 +428,15 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
       s.topics.map(function (t) { return '<button class="chip' + (f.topic === t ? " on" : "") + '" data-topic="' + esc(t) + '">' + esc(t) + "</button>"; }).join("") +
       '</div><div class="row"><div class="seg" id="seg">' +
       [["all", "All"], ["todo", "To do"], ["done", "Done"], ["star", "Starred"]].map(function (o) { return '<button data-show="' + o[0] + '" class="' + (f.show === o[0] ? "on" : "") + '">' + o[1] + "</button>"; }).join("") +
-      "</div></div></div>";
+      '</div><button class="btn listen-sec" id="listen-sec" aria-label="Listen to these questions in order">' + ICON.phones.replace("<svg", '<svg width="18" height="18"') + " Play</button></div></div>";
     $("#app").innerHTML = top + '<div class="wrap" style="padding-bottom:40px">' + tools + '<div id="list"></div></div>';
     document.title = s.name + " · Data Interview Drills";
+    ttsStop();
+    var shown = [];
 
     function renderList() {
       var term = f.q.trim().toLowerCase(), html = "", groups = {};
+      shown = [];
       s.items.forEach(function (q) {
         if (f.topic && q.topic !== f.topic) return;
         if (f.show === "todo" && store.done[q.id]) return;
@@ -399,6 +451,7 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
         var all = s.items.filter(function (q) { return q.topic === t; });
         html += '<div class="group-h"><span>' + esc(t) + "</span><span>" + all.filter(function (q) { return store.done[q.id]; }).length + "/" + all.length + '</span></div><div class="qlist">';
         g.forEach(function (q) {
+          shown.push(q.id);
           html += '<a class="qitem' + (store.done[q.id] ? " done" : "") + '" href="#' + q.id + '"><span class="num">' + (store.done[q.id] ? "✓" : q.n) + '</span><span class="t">' + esc(q.title) +
             (q.build ? "<small>Build-it mode</small>" : "") + '</span><span class="marks">' + (store.star[q.id] ? '<span class="star">★</span>' : "") + '<span class="lvl ' + q.level + '">' + q.level + "</span></span></a>";
         });
@@ -419,6 +472,10 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
       f.show = b.getAttribute("data-show"); save();
       Array.prototype.forEach.call(document.querySelectorAll("#seg button"), function (c) { c.classList.toggle("on", c === b); });
       renderList();
+    });
+    $("#listen-sec").addEventListener("click", function () {
+      var label = f.topic || (f.show === "all" && !f.q.trim() ? s.name : "these questions");
+      ttsStartChain(shown.slice(), label);
     });
     $("#shuffle").addEventListener("click", function () {
       var pool = s.items.filter(function (q) { return !store.done[q.id] && (!f.topic || q.topic === f.topic); });
@@ -442,7 +499,8 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     var idx = s.items.indexOf(q), prev = s.items[idx - 1], next = s.items[idx + 1];
     var lang = q.lang || langOf(s.id), beh = s.id === "behavioral";
     var h = '<header class="topbar"><div class="wrap"><button class="iconbtn" data-go="' + s.id + '" aria-label="Back to list">' + ICON.back + "</button><h2>" +
-      esc(s.name) + " · " + (idx + 1) + "/" + s.items.length + '</h2><button class="iconbtn' + (store.star[q.id] ? " on" : "") + '" id="starbtn" aria-label="Star question">' +
+      esc(s.name) + " · " + (idx + 1) + "/" + s.items.length + '</h2><button class="iconbtn" id="listenbtn" aria-label="Listen to this page">' + ICON.phones + "</button>" +
+      '<button class="iconbtn' + (store.star[q.id] ? " on" : "") + '" id="starbtn" aria-label="Star question">' +
       (store.star[q.id] ? ICON.star : ICON.starO) + "</button></div></header>";
     h += '<div class="wrap"><article class="qview" style="--c:var(--sec-' + s.id + ')">';
     h += '<div class="eyebrow"><span>' + esc(q.topic) + "</span>" + (beh ? "" : '<span class="lvl ' + q.level + '">' + lvlName(q.level) + "</span>") + "</div>";
@@ -454,17 +512,17 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
       h += '<section class="panel static"><div class="pb"><div class="timer"><span class="clock" id="clock">2:00</span>' +
         '<button class="btn primary" id="t-start">Start 2-min answer</button><button class="btn" id="t-reset">Reset</button></div>' +
         '<p class="hint-small" style="margin:10px 0 0">Answer out loud first, then compare with the models below.</p></div></section>';
-      if (q.tip) h += panel("", "?", "What they are testing", md(q.tip, lang), false);
+      if (q.tip) h += panel("p-tip", "?", "What they are testing", md(q.tip, lang), false);
       h += '<section class="panel static"><div class="pb"><h4 style="margin-top:0">Your notes</h4><textarea class="notes" id="notes" placeholder="Jot your own version: situation, action, result, numbers to mention…">' +
         esc(store.notes[q.id] || "") + "</textarea></div></section>";
-      if (q.bullets) h += panel("", "•", "Model answer: bullet points", md(q.bullets, lang), false);
-      if (q.full) h += panel("answer", "A", "Model answer: full spoken version", md(q.full, lang), false);
+      if (q.bullets) h += panel("p-bullets", "•", "Model answer: bullet points", md(q.bullets, lang), false);
+      if (q.full) h += panel("answer p-full", "A", "Model answer: full spoken version", md(q.full, lang), false);
     } else {
       if (q.build) h += '<section class="build" id="build"></section>';
-      if (q.hint) h += panel("", "?", "Hint", md(q.hint, lang), false);
-      if (q.concepts) h += panel("", "i", "Concepts &amp; syntax", md(q.concepts, lang), false);
+      if (q.hint) h += panel("p-hint", "?", "Hint", md(q.hint, lang), false);
+      if (q.concepts) h += panel("p-concepts", "i", "Concepts &amp; syntax", md(q.concepts, lang), false);
       var ans = (q.build ? "<h4>Full solution</h4>" + codeBlock(fullCode(q.build), lang) : "") + md(q.answer, lang);
-      if (ans) h += panel("answer", "A", "Answer &amp; explanation", ans, false);
+      if (ans) h += panel("answer p-answer", "A", "Answer &amp; explanation", ans, false);
     }
     h += "</article></div>";
     h += '<nav class="bottombar"><div class="wrap"><button id="prev"' + (prev ? "" : " disabled") + '>‹ Prev</button><button class="mid' + (store.done[q.id] ? " isdone" : "") + '" id="donebtn">' +
@@ -491,6 +549,8 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     if (prev) $("#prev").addEventListener("click", function () { go(prev.id); });
     if (next) $("#next").addEventListener("click", function () { go(next.id); });
     if (q.build) runBuild(q, lang);
+    $("#listenbtn").addEventListener("click", function () { ttsToggleHere(s, q); });
+    ttsAttach(s, q);
     if (beh) {
       var notes = $("#notes");
       notes.addEventListener("input", function () { store.notes[q.id] = notes.value; save(); });
@@ -559,6 +619,338 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
     advanceFixed(); st.fresh = st.lines.length; render();
   }
 
+  /* ---------- listen: reads the page aloud with the device's built-in voices (Web Speech API) ---------- */
+  var synth = window.speechSynthesis || null;
+  store.tts = Object.assign({ rate: 1, voice: "", mode: "qa", gap: 0, code: false, next: true }, store.tts || {});
+  var RATES = [0.8, 1, 1.25, 1.5, 1.75, 2];
+  var TTS = { items: [], i: 0, gen: 0, on: false, timer: null, title: "", build: null, chain: null, carry: false, wasOn: false, q: null, s: null };
+  var NOVELTY = /^(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Pipe Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Fred|Kathy|Deranged|Hysterical)\b/i;
+  function voices() {
+    if (!synth) return [];
+    return synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang) && !NOVELTY.test(v.name); });
+  }
+  function voiceScore(v) {
+    return (/premium|enhanced|natural|neural/i.test(v.name) ? 4 : 0) + (/en[-_]US/i.test(v.lang) ? 2 : 0) +
+      (/Samantha|Ava|Zoe|Evan|Google US English/i.test(v.name) ? 1 : 0) + (v.localService ? 0.5 : 0);
+  }
+  function pickVoice() {
+    var vs = voices();
+    if (!vs.length) return null;
+    for (var k = 0; k < vs.length; k++) if (vs[k].voiceURI === store.tts.voice) return vs[k];
+    return vs.slice().sort(function (a, b) { return voiceScore(b) - voiceScore(a); })[0];
+  }
+
+  /* turning rendered text into something a voice can say */
+  function sayable(t) {
+    return String(t || "").replace(/\s+/g, " ")
+      .replace(/[→⇒]|->/g, " to ").replace(/←/g, " from ").replace(/≥/g, " at least ").replace(/≤/g, " at most ").replace(/≈/g, " about ")
+      .replace(/\be\.g\./gi, "for example").replace(/\bi\.e\./gi, "that is").replace(/\betc\./gi, "etcetera.").replace(/\bvs\.?(?=\s)/gi, "versus")
+      .replace(/&/g, " and ").replace(/(\w)_(?=\w)/g, "$1 ").replace(/[`*#|•✓]/g, " ").replace(/\s+/g, " ").trim();
+  }
+  function codeSay(code) {
+    return "Code. " + code.split("\n").filter(function (l) { return l.trim(); }).map(function (l) {
+      return sayable(l.replace(/->/g, " to ").replace(/==/g, " equals ").replace(/!=|<>/g, " not equal to ").replace(/>=/g, " greater or equal ")
+        .replace(/<=/g, " less or equal ").replace(/=/g, " equals ").replace(/>/g, " greater than ").replace(/</g, " less than ").replace(/[(){}\[\];,:"']/g, " "));
+    }).join(". ") + ".";
+  }
+  function rowSay(tr) {
+    if (tr.querySelector("th")) return "";
+    var head = tr.closest("table").querySelector("tr");
+    var hs = head && head.querySelector("th") ? Array.prototype.map.call(head.children, function (c) { return sayable(c.textContent); }) : [];
+    return Array.prototype.map.call(tr.children, function (c, k) {
+      var v = sayable(c.textContent);
+      if (!v) return "";
+      return (hs[k] ? hs[k] + ": " : "") + v + (/[.!?]$/.test(v) ? "" : ".");
+    }).join(" ");
+  }
+  /* short chunks: iOS and Chrome both drop or cut very long utterances */
+  function chunks(t) {
+    var out = [], cur = "";
+    t.split(/(\s+)/).forEach(function (w) {
+      cur += w;
+      var n = cur.length;
+      if ((/[.!?;]$/.test(w) && n > 40) || (n > 200 && /,$/.test(w)) || n > 280) { out.push(cur.trim()); cur = ""; }
+    });
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  function pushText(out, el, text, part) {
+    if (!text) return;
+    chunks(text).forEach(function (c) { out.push({ el: el, text: c, part: part }); });
+  }
+  function blocks(root, out, part) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll("h1,h3,h4,p,li,tr,pre"), function (el) {
+      var t;
+      if (el.tagName === "PRE") t = store.tts.code ? codeSay(el.textContent) : "Code example, shown on screen.";
+      else if (el.tagName === "TR") t = rowSay(el);
+      else if (el.tagName === "LI") {
+        var c = el.cloneNode(true);
+        Array.prototype.forEach.call(c.querySelectorAll("ul,ol,pre"), function (n) { n.parentNode.removeChild(n); });
+        t = sayable(c.textContent);
+      } else {
+        if (el.closest("li,td,th")) return;
+        t = sayable(el.textContent);
+      }
+      pushText(out, el, t, part);
+    });
+  }
+  function qItems(s, q) {
+    var out = [], m = store.tts.mode, art = $(".qview");
+    if (!art) return out;
+    var h1 = art.querySelector("h1");
+    pushText(out, h1, sayable(h1.textContent) + ".", "Question");
+    Array.prototype.forEach.call(art.querySelectorAll(":scope > .prose"), function (p) { blocks(p, out, "Question"); });
+    function part(sel, label) {
+      var p = art.querySelector(sel);
+      if (!p) return;
+      out.push({ el: p.querySelector(".ph"), text: label + ".", part: label });
+      blocks(p.querySelector(".pb"), out, label);
+    }
+    function think() {
+      if (!store.tts.gap) return;
+      out.push({ text: "Take " + store.tts.gap + " seconds to think.", part: "Your turn" });
+      out.push({ gap: store.tts.gap, part: "Thinking…" });
+    }
+    if (s.id === "behavioral") {
+      if (m === "all") part(".p-tip", "What they are testing");
+      if (m !== "q") { think(); if (m === "all") part(".p-bullets", "Model answer, bullet points"); part(".p-full", "Model answer"); }
+    } else {
+      if (m === "all") part(".p-hint", "Hint");
+      if (m !== "q") { think(); if (m === "all") part(".p-concepts", "Concepts and syntax"); part(".p-answer", "Answer"); }
+    }
+    return out;
+  }
+  function homeItems() {
+    var out = [];
+    blocks($(".hero"), out, "Home");
+    blocks($(".cards"), out, "Sections");
+    return out;
+  }
+
+  /* highlight + follow along */
+  function unmark() { Array.prototype.forEach.call(document.querySelectorAll(".speaking"), function (e) { e.classList.remove("speaking"); }); }
+  function mark(it) {
+    unmark();
+    var el = it && it.el;
+    if (!el || !document.body.contains(el)) return;
+    var pb = el.closest(".pb");
+    if (pb && pb.hidden) {
+      pb.hidden = false;
+      var ph = pb.previousElementSibling;
+      if (ph) { ph.setAttribute("aria-expanded", "true"); var st = ph.querySelector(".state"); if (st) st.textContent = "Hide"; }
+    }
+    el.classList.add("speaking");
+    var r = el.getBoundingClientRect();
+    if (r.top < 70 || r.bottom > window.innerHeight - 160) el.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  /* engine */
+  function speakItem(g) {
+    if (g !== TTS.gen) return;
+    if (TTS.i >= TTS.items.length) { finished(); return; }
+    var it = TTS.items[TTS.i];
+    mark(it); paint();
+    var adv = function () { if (g !== TTS.gen) return; TTS.i++; speakItem(g); };
+    if (it.gap) { TTS.timer = setTimeout(adv, it.gap * 1000); return; }
+    var u = new SpeechSynthesisUtterance(it.text), v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+    u.rate = store.tts.rate;
+    u.onend = adv;
+    u.onerror = function (e) {
+      var er = e && e.error;
+      if (er === "interrupted" || er === "canceled") return;
+      if (er === "not-allowed") { if (g === TTS.gen) { TTS.on = false; paint(); } return; }
+      adv();
+    };
+    TTS.u = u; /* keep a reference so the browser doesn't garbage-collect it mid-sentence */
+    synth.speak(u);
+  }
+  function ttsPlay(i, queue) {
+    if (!synth) { window.alert("This browser can't read text aloud."); return; }
+    if (!TTS.items.length && TTS.build) TTS.items = TTS.build();
+    if (!TTS.items.length) return;
+    var g = ++TTS.gen;
+    clearTimeout(TTS.timer);
+    TTS.i = Math.max(0, Math.min(i, TTS.items.length - 1));
+    TTS.on = true;
+    showPlayer();
+    if (synth.paused) synth.cancel();
+    if (!queue && (synth.speaking || synth.pending)) { synth.cancel(); TTS.timer = setTimeout(function () { speakItem(g); }, 80); }
+    else speakItem(g);
+  }
+  function ttsPause() { TTS.gen++; clearTimeout(TTS.timer); TTS.on = false; if (synth) synth.cancel(); paint(); }
+  function ttsStop() {
+    ttsPause(); unmark();
+    TTS.items = []; TTS.build = null; TTS.chain = null; TTS.q = null; TTS.s = null;
+    var p = $("#player"); if (p) p.hidden = true;
+    document.body.classList.remove("has-player");
+    paint();
+  }
+  function nextInChain() {
+    if (!TTS.q) return null;
+    if (TTS.chain) { var k = TTS.chain.indexOf(TTS.q.id); return k >= 0 && k + 1 < TTS.chain.length ? TTS.chain[k + 1] : null; }
+    if (!store.tts.next) return null;
+    var it = TTS.s.items, j = it.indexOf(TTS.q);
+    return j >= 0 && j + 1 < it.length ? it[j + 1].id : null;
+  }
+  function finished() {
+    unmark();
+    var nx = nextInChain();
+    if (nx) { TTS.carry = true; go(nx); return; }
+    TTS.on = false; TTS.i = 0; TTS.chain = null; paint();
+  }
+  function blockStart(i) {
+    var el = TTS.items[i] && TTS.items[i].el;
+    while (el && i > 0 && TTS.items[i - 1].el === el) i--;
+    return i;
+  }
+  function jump(i) { if (TTS.on) ttsPlay(i); else { TTS.i = Math.max(0, Math.min(i, TTS.items.length - 1)); mark(TTS.items[TTS.i]); paint(); } }
+  function rebuildKeep() {
+    if (!TTS.build) return;
+    var cur = TTS.items[TTS.i] && TTS.items[TTS.i].el;
+    TTS.items = TTS.build();
+    var k = 0;
+    for (var j = 0; j < TTS.items.length; j++) if (cur && TTS.items[j].el === cur) { k = j; break; }
+    TTS.i = k;
+  }
+
+  /* player UI */
+  function showPlayer() {
+    var p = $("#player") || makePlayer();
+    p.hidden = false;
+    document.body.classList.add("has-player");
+    paint();
+  }
+  function makePlayer() {
+    var p = document.createElement("div");
+    p.id = "player"; p.className = "player"; p.hidden = true;
+    p.innerHTML = '<div class="pl"><div class="pl-info"><b id="pl-title"></b><span id="pl-part"></span></div><div class="pl-row">' +
+      '<button class="pbtn" id="pl-prev" aria-label="Back one paragraph">' + ICON.prev + "</button>" +
+      '<button class="pbtn main" id="pl-play" aria-label="Play">' + ICON.play + "</button>" +
+      '<button class="pbtn" id="pl-next" aria-label="Skip paragraph">' + ICON.next + "</button>" +
+      '<span class="sp"></span>' +
+      '<button class="pbtn pl-rate" id="pl-rate" aria-label="Speed"></button>' +
+      '<button class="pbtn" id="pl-set" aria-label="Listening settings">' + ICON.gear + "</button>" +
+      '<button class="pbtn" id="pl-close" aria-label="Stop and close">' + ICON.close + "</button>" +
+      '</div><div class="pl-bar"><i id="pl-prog"></i></div></div>';
+    document.body.appendChild(p);
+    $("#pl-play").addEventListener("click", function () {
+      if (TTS.on) ttsPause();
+      else ttsPlay(TTS.i >= TTS.items.length ? 0 : TTS.i);
+    });
+    $("#pl-prev").addEventListener("click", function () {
+      var st = blockStart(TTS.i);
+      if (st === TTS.i && st > 0) st = blockStart(st - 1);
+      jump(st);
+    });
+    $("#pl-next").addEventListener("click", function () {
+      var el = TTS.items[TTS.i] && TTS.items[TTS.i].el, j = TTS.i + 1;
+      while (el && j < TTS.items.length && TTS.items[j].el === el) j++;
+      if (j < TTS.items.length) jump(j);
+      else { var nx = nextInChain() || (TTS.q && TTS.s.items[TTS.s.items.indexOf(TTS.q) + 1] || {}).id; if (nx) { TTS.carry = TTS.on; go(nx); } }
+    });
+    $("#pl-rate").addEventListener("click", function () {
+      var k = RATES.indexOf(store.tts.rate);
+      store.tts.rate = RATES[(k + 1) % RATES.length]; save();
+      if (TTS.on) ttsPlay(TTS.i); else paint();
+    });
+    $("#pl-set").addEventListener("click", openSettings);
+    $("#pl-close").addEventListener("click", ttsStop);
+    return p;
+  }
+  function paint() {
+    var lb = $("#listenbtn"), p = $("#player"), vis = p && !p.hidden;
+    if (lb) lb.classList.toggle("listening", !!vis);
+    document.body.classList.toggle("no-bottombar", !$(".bottombar"));
+    if (!vis) return;
+    var it = TTS.items[TTS.i] || {}, n = TTS.items.length;
+    var pl = $("#pl-play");
+    pl.innerHTML = TTS.on ? ICON.pause : ICON.play;
+    pl.setAttribute("aria-label", TTS.on ? "Pause" : "Play");
+    $("#pl-title").textContent = TTS.title;
+    $("#pl-part").textContent = (it.part || "Ready") + (n ? " · " + Math.min(TTS.i + 1, n) + "/" + n : "");
+    $("#pl-rate").textContent = store.tts.rate + "×";
+    $("#pl-prog").style.width = (n ? Math.round((TTS.i / n) * 100) : 0) + "%";
+  }
+  function openSettings() {
+    var vs = voices(), cur = pickVoice();
+    var seg = function (key, opts) {
+      return '<div class="seg" data-k="' + key + '">' + opts.map(function (o) {
+        return '<button data-v="' + o[0] + '" class="' + (String(store.tts[key]) === String(o[0]) ? "on" : "") + '">' + o[1] + "</button>";
+      }).join("") + "</div>";
+    };
+    var bg = document.createElement("div");
+    bg.className = "sheet-bg";
+    bg.innerHTML = '<div class="sheet" role="dialog" aria-label="Listening settings"><div class="grab"></div><h3>Listening</h3>' +
+      '<div class="lbl">What to read</div>' + seg("mode", [["q", "Question"], ["qa", "Q + answer"], ["all", "Everything"]]) +
+      '<p class="hint-small" style="margin:6px 0 0">Everything also reads hints and concepts (and the bullet version for behavioral).</p>' +
+      '<div class="lbl">Pause before the answer</div>' + seg("gap", [[0, "Off"], [5, "5 s"], [10, "10 s"], [20, "20 s"]]) +
+      '<div class="lbl">Speed</div>' + seg("rate", RATES.map(function (r) { return [r, r + "×"]; })) +
+      '<div class="lbl">Voice</div><select id="tts-voice">' +
+      (vs.length ? vs.map(function (v) { return '<option value="' + esc(v.voiceURI) + '"' + (cur && v.voiceURI === cur.voiceURI ? " selected" : "") + ">" + esc(v.name + " (" + v.lang + ")") + "</option>"; }).join("") : "<option>Device default</option>") +
+      '</select><p class="hint-small" style="margin:6px 0 0">For a more natural voice on iPhone: Settings → Accessibility → Spoken Content → Voices → English, download an Enhanced or Premium voice, then reload this page.</p>' +
+      '<label class="tog"><span>Auto-play next question<small>Keeps going through the section, like an audiobook</small></span><input type="checkbox" id="tts-next"' + (store.tts.next ? " checked" : "") + "></label>" +
+      '<label class="tog"><span>Read code aloud<small>When off, code blocks are announced but skipped</small></span><input type="checkbox" id="tts-code"' + (store.tts.code ? " checked" : "") + "></label>" +
+      '<div class="done-row"><button class="btn primary" id="tts-done">Done</button></div></div>';
+    document.body.appendChild(bg);
+    bg.addEventListener("click", function (e) {
+      var b = e.target.closest(".seg button");
+      if (b) {
+        var key = b.parentNode.getAttribute("data-k"), v = b.getAttribute("data-v");
+        store.tts[key] = key === "mode" ? v : +v;
+        Array.prototype.forEach.call(b.parentNode.children, function (c) { c.classList.toggle("on", c === b); });
+        return;
+      }
+      if (e.target === bg || e.target.id === "tts-done") close();
+    });
+    function close() {
+      store.tts.voice = vs.length ? bg.querySelector("#tts-voice").value : store.tts.voice;
+      store.tts.next = bg.querySelector("#tts-next").checked;
+      store.tts.code = bg.querySelector("#tts-code").checked;
+      save();
+      bg.parentNode.removeChild(bg);
+      rebuildKeep();
+      if (TTS.on) ttsPlay(TTS.i); else paint();
+    }
+  }
+
+  /* hooks used by the views and the router */
+  function ttsLeave() {
+    TTS.wasOn = TTS.on;
+    if (TTS.carry) { TTS.gen++; clearTimeout(TTS.timer); return; } /* keep any queued intro speaking */
+    ttsPause(); unmark();
+  }
+  function loadQ(s, q) { TTS.s = s; TTS.q = q; TTS.title = q.title; TTS.build = function () { return qItems(s, q); }; TTS.items = TTS.build(); TTS.i = 0; }
+  function ttsAttach(s, q) {
+    var p = $("#player"), carry = TTS.carry;
+    TTS.carry = false;
+    if (TTS.chain && TTS.chain.indexOf(q.id) < 0) TTS.chain = null;
+    if (!carry && (!p || p.hidden)) { paint(); return; }
+    loadQ(s, q);
+    if (carry || TTS.wasOn) { TTS.items.unshift({ gap: 0.6, part: "Next question" }); ttsPlay(0, carry); }
+    else paint();
+  }
+  function ttsToggleHere(s, q) {
+    var p = $("#player");
+    if (!p || p.hidden || TTS.q !== q) { TTS.chain = null; loadQ(s, q); ttsPlay(0); return; }
+    if (TTS.on) ttsPause(); else ttsPlay(TTS.i);
+  }
+  function ttsStartChain(ids, label) {
+    if (!synth) { window.alert("This browser can't read text aloud."); return; }
+    if (!ids.length) return;
+    /* speak right away, inside the tap, so iOS allows the rest of the session's speech */
+    synth.cancel();
+    var u = new SpeechSynthesisUtterance("Playing " + label + ". " + ids.length + " question" + (ids.length === 1 ? "" : "s") + "."), v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = store.tts.rate;
+    TTS.u = u;
+    synth.speak(u);
+    TTS.chain = ids; TTS.carry = true;
+    go(ids[0]);
+  }
+  document.addEventListener("visibilitychange", function () { if (document.hidden && TTS.on) ttsPause(); });
+
   /* ---------- routing ---------- */
   function findQ(id) {
     for (var k = 0; k < DATA.sections.length; k++) {
@@ -569,6 +961,7 @@ textarea.notes { width: 100%; min-height: 120px; font: inherit; font-size: 16px;
   }
   function route() {
     stopTimer();
+    ttsLeave();
     var h = decodeURIComponent(location.hash.replace(/^#/, ""));
     if (SEC[h]) { viewSection(SEC[h]); window.scrollTo(0, 0); return; }
     var f = h && findQ(h);
